@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Pre-commit safety net for a public repo.
+# Scans only the lines being ADDED by this commit and refuses it when they
+# look like a secret, a tunnel address, a real UPI handle, or when a new image
+# or PDF is added outside the allowed asset folders.
+#
+# Turn it on once per clone:   git config core.hooksPath .githooks
+# A line that is a harmless false positive can carry the marker  scan-allow
+# (for example in a comment on that line). Last resort: git commit --no-verify
+
+set -u
+
+# Folders / files where adding an image is normal. Extend by editing this list.
+IMAGE_ALLOWLIST=(
+  "apps/web/public/"
+  "apps/web/app/favicon.ico"
+)
+
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+failed=0
+
+# 1. Added lines of the staged diff, as "path:line:text" (hook file itself skipped).
+git diff --cached -U0 --no-color --diff-filter=ACMR -- . ':(exclude).githooks/pre-commit' |
+awk '
+  /^\+\+\+ b\// { file = substr($0, 7); next }
+  /^@@ / {
+    s = $3; sub(/^\+/, "", s); split(s, a, ","); line = a[1] + 0; next
+  }
+  /^\+/ && !/^\+\+\+/ { print file ":" line ":" substr($0, 2); line++ }
+' > "$tmp"
+
+# 2. Content rules: "name|regex" (extended regex, matched per added line).
+RULES=(
+  "Razorpay key|rzp_(test|live)_[A-Za-z0-9]{10,}"
+  "webhook secret|whsec_[A-Za-z0-9]{10,}"
+  "JWT or Supabase key|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}"
+  "tunnel address|[A-Za-z0-9-]+\.ngrok(-free)?\.(dev|app|io)"
+  "real UPI handle|[A-Za-z0-9._-]{2,}@(ybl|okaxis|oksbi|okhdfcbank|okicici|paytm|ibl|axl|apl)([^A-Za-z0-9]|$)"
+)
+
+for rule in "${RULES[@]}"; do
+  name="${rule%%|*}"
+  re="${rule#*|}"
+  hits="$(grep -E -- "$re" "$tmp" | grep -v 'scan-allow' | cut -d: -f1,2)"
+  if [ -n "$hits" ]; then
+    failed=1
+    echo "BLOCKED: ${name} found in staged changes at:"
+    echo "$hits" | sed 's/^/    /'
+  fi
+done
+
+# 3. New images or PDFs outside the allowlist.
+while IFS= read -r f; do
+  [ -z "$f" ] && continue
+  ok=0
+  for a in "${IMAGE_ALLOWLIST[@]}"; do
+    case "$f" in "$a"*) ok=1 ;; esac
+  done
+  if [ "$ok" -eq 0 ]; then
+    failed=1
+    echo "BLOCKED: image or PDF added outside the allowed asset folders: $f"
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACR |
+         grep -i -E '\.(png|jpe?g|gif|webp|avif|heic|bmp|tiff?|svg|ico|pdf)$')
+
+if [ "$failed" -ne 0 ]; then
+  echo
+  echo "Commit refused. Remove the item, or if it is a harmless false positive:"
+  echo "  - add the marker  scan-allow  on that line, or fix the pattern in .githooks/pre-commit,"
+  echo "  - or (last resort, after checking) commit once with: git commit --no-verify"
+  exit 1
+fi
+exit 0
