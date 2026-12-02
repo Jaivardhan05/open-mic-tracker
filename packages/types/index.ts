@@ -291,13 +291,27 @@ export interface SpotRequest {
 }
 
 // ---------------------------------------------------------------------------
-// Billing (migration 030). TYPES ONLY: this package has exactly one runtime
+// Billing (migrations 030 and 031a to 031c). TYPES ONLY: this package has exactly one runtime
 // export for the API (deriveDisplayStatus) and must not gain another here.
 // All money is integer paise; timestamps are ISO strings. These mirror the
 // database rows; later steps decide which fields each API route returns.
 // ---------------------------------------------------------------------------
 
-export type BillStatus = 'draft' | 'sent' | 'paid' | 'paid_offline' | 'waived' | 'void' | 'refunded';
+export type BillStatus =
+  | 'draft'
+  | 'sent'
+  | 'paid'
+  | 'paid_offline'
+  | 'waived'
+  | 'void'
+  | 'refunded'
+  // Manual-UPI flow (031a). 'paid' and 'refunded' stay in the type but are never reached.
+  | 'review_requested'
+  | 'submitted'
+  | 'accepted'
+  | 'rejected'
+  | 'superseded'
+  | 'closed_by_admin';
 
 /** Which Razorpay mode a bill, payment or event belongs to. */
 export type BillingMode = 'test' | 'live';
@@ -319,7 +333,63 @@ export type BillingAuditAction =
   | 'bill_cleared_offline'
   | 'bill_waived'
   | 'bill_reopened'
-  | 'bill_voided';
+  | 'bill_voided'
+  // Manual-UPI flow (031b)
+  | 'bill_sent'
+  | 'line_cancelled'
+  | 'line_restored'
+  | 'line_released_by_system'
+  | 'review_requested'
+  | 'review_answered'
+  | 'bill_revised'
+  | 'payment_submitted'
+  | 'payment_accepted'
+  | 'payment_rejected'
+  | 'bill_closed_by_admin'
+  | 'proof_viewed_by_admin'
+  | 'proof_files_deleted'
+  | 'payee_changed'
+  | 'escalation_requested'
+  | 'utr_setting_changed'
+  | 'owner_nudged'
+  | 'window_unlocked'
+  | 'batch_opened'
+  | 'batch_discarded'
+  | 'account_deactivated';
+
+/** Why a bill line is inactive: an owner category (a decision) or a system value (a release). */
+export type BillLineOwnerCancelCategory =
+  | 'paid_earlier'
+  | 'negotiated'
+  | 'no_show_waived'
+  | 'show_not_held'
+  | 'price_error'
+  | 'other';
+
+export type BillLineSystemReleaseCategory =
+  | 'source_cancelled'
+  | 'source_changed'
+  | 'superseded'
+  | 'batch_discarded';
+
+export type BillLineRemovedCategory = BillLineOwnerCancelCategory | BillLineSystemReleaseCategory;
+
+export type BillingBatchStatus = 'open' | 'sent' | 'discarded';
+
+export type BillingCoverageKind = 'week' | 'all_unbilled' | 'range';
+
+export type PaymentSubmissionStatus = 'pending' | 'accepted' | 'rejected';
+
+export type PaymentFileDupFlag =
+  | 'none'
+  | 'same_bill_earlier'
+  | 'same_venue_other_bill'
+  | 'other_venue'
+  | 'similar_image';
+
+export type BillMessageKind = 'review_request' | 'owner_reply' | 'reject_reason' | 'revision_note';
+
+export type BillMessageAuthorRole = 'comedian' | 'owner';
 
 export type BillingActorRole = 'comedian' | 'owner' | 'admin' | 'system' | 'razorpay';
 
@@ -343,6 +413,24 @@ export interface BillingSettings {
   notification_retention_days: number;
   /** null = never archive. */
   audit_archive_after_months: number | null;
+  // Manual-UPI flow (031b)
+  review_rounds_max: number;
+  reject_max: number;
+  escalate_after_days: number;
+  owner_nudge_hours: number;
+  proof_retention_days: number;
+  max_files_per_submission: number;
+  max_file_bytes: number;
+  submissions_per_bill_per_day: number;
+  max_bill_age_days: number;
+  max_range_days: number;
+  owner_nudge_days: number;
+  unbilled_alert_days: number;
+  revision_grace_days: number;
+  max_revisions_per_bill: number;
+  max_open_bills_per_comedian_venue: number;
+  pair_reject_max: number;
+  pair_reject_window_days: number;
   updated_by: string | null;
   updated_at: string;
 }
@@ -360,6 +448,14 @@ export interface VenueBillingSettings {
   commission_bps_override: number | null;
   /** Pay-button eligibility while Route is not used. */
   online_payments_enabled: boolean;
+  // Manual-UPI flow (031b)
+  payee_upi_id: string | null;
+  payee_name: string | null;
+  payee_confirmed_at: string | null;
+  payee_changed_at: string | null;
+  /** false = the UTR is optional (default); true = compulsory. Frozen on each bill at send. */
+  utr_required: boolean;
+  utr_setting_changed_at: string | null;
   updated_by: string | null;
   updated_at: string;
 }
@@ -373,8 +469,8 @@ export interface Bill {
   comedian_id: string;
   venue_name: string;
   comedian_name: string;
-  /** The Monday (IST) of the billing week, as YYYY-MM-DD. */
-  week_start: string;
+  /** Old weekly design only (the Monday IST, YYYY-MM-DD); null on every bill made by the batch flow. */
+  week_start: string | null;
   status: BillStatus;
   mode: BillingMode;
   amount_due_paise: number;
@@ -410,6 +506,29 @@ export interface Bill {
   needs_review: boolean;
   is_demo: boolean;
   updated_at: string;
+  // Manual-UPI flow (031b)
+  /** First bill of the revision chain (its own id for revision 1). */
+  root_bill_id: string | null;
+  revision: number;
+  payee_upi_snapshot: string | null;
+  payee_name_snapshot: string | null;
+  review_rounds: number;
+  reject_count: number;
+  status_changed_at: string;
+  escalation_requested_at: string | null;
+  accepted_at: string | null;
+  /** Only ever the bill's own venue owner. */
+  accepted_by: string | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  close_reason: string | null;
+  /** The venue's UTR rule frozen at send. */
+  utr_required_snapshot: boolean;
+  due_days_snapshot: number | null;
+  batch_id: string | null;
+  /** Earliest and latest show date of the active lines, frozen at send; descriptive only. */
+  covers_from: string | null;
+  covers_to: string | null;
 }
 
 export interface BillLine {
@@ -432,6 +551,10 @@ export interface BillLine {
   removed_reason: string | null;
   source_changed_at: string | null;
   created_at: string;
+  // Manual-UPI flow (031b)
+  removed_category: BillLineRemovedCategory | null;
+  /** True on a fee the owner added back through a revision (Y8). */
+  reinstated: boolean;
 }
 
 /** `billing_payments`: one row per payment attempt (a Razorpay Payment Link). */
@@ -495,6 +618,82 @@ export interface BillingAuditEvent {
   mode: BillingMode | null;
   fee_paise: number | null;
   is_demo: boolean;
+  // Manual-UPI flow (031b)
+  utr: string | null;
+  payee_upi: string | null;
+  revision: number | null;
+  file_sha256: string[] | null;
+  batch_id: string | null;
+  /** True when the owner typed the confirmation word (cancel, waive, received, close, deactivate). */
+  confirmed_typed: boolean | null;
+  line_id: string | null;
+}
+
+/** `billing_batches`: the owner's review session. One open batch per venue. */
+export interface BillingBatch {
+  id: string;
+  venue_id: string;
+  created_by: string;
+  coverage_kind: BillingCoverageKind;
+  covers_from: string | null;
+  covers_to: string | null;
+  /** The instant the batch was opened; a show that ended later belongs to the next batch. */
+  covers_until: string;
+  status: BillingBatchStatus;
+  created_at: string;
+  sent_at: string | null;
+  discarded_at: string | null;
+  is_demo: boolean;
+}
+
+/** `payment_submissions`: what the comedian says they paid. Clients read only the listed columns. */
+export interface PaymentSubmission {
+  id: string;
+  bill_id: string;
+  comedian_id: string;
+  venue_id: string;
+  venue_owner_id: string;
+  revision: number;
+  attempt_no: number;
+  amount_paise: number;
+  /** 12 digits, optional unless the bill's rule says required. */
+  utr: string | null;
+  /** The owner's own UTR from their statement, set at accept. */
+  verified_utr: string | null;
+  status: PaymentSubmissionStatus;
+  submitted_at: string;
+  decided_at: string | null;
+  /** Only ever the bill's venue owner. */
+  decided_by: string | null;
+  decision_reason: string | null;
+  amount_received_paise: number | null;
+}
+
+/** `submission_files`, as a client may read it (never the storage path or hashes). */
+export interface SubmissionFile {
+  id: string;
+  submission_id: string;
+  mime: string;
+  byte_size: number;
+  width: number | null;
+  height: number | null;
+  created_at: string;
+  deleted_at: string | null;
+}
+
+/** `bill_messages`: immutable; the retention purge blanks the text and stamps `body_purged_at`. */
+export interface BillMessage {
+  id: string;
+  bill_id: string;
+  root_bill_id: string;
+  revision: number;
+  submission_id: string | null;
+  author_id: string;
+  author_role: BillMessageAuthorRole;
+  kind: BillMessageKind;
+  body: string;
+  body_purged_at: string | null;
+  created_at: string;
 }
 
 export interface BillingException {
