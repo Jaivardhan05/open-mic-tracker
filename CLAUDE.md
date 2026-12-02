@@ -2,6 +2,12 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Session Handoff
+- The handoff file is specs/handoff.md, not the repo root. The payments spec and decisions log are also under specs/ (specs/decisions.md).
+- At the start of a session, read specs/handoff.md and the relevant spec before doing anything else. The /resume and /handoff commands (in .claude/skills/) do the detailed steps; don't duplicate those steps here.
+- When asked to save progress, update specs/handoff.md and mark uncommitted work clearly. Do NOT commit unless I explicitly ask. Give me the git commands to run instead.
+- This repo is public. Never write secrets, key values, tokens, or tunnel/ngrok domains into the handoff or any spec. Variable names are fine, values are not.
+
 ## Commands
 
 ```bash
@@ -52,7 +58,7 @@ Mostly types, but it has **two runtime exports** and is `"type": "module"` (the 
 Entry point is `src/index.ts`. Routes are defined inline there (not in a separate router directory). Key areas:
 
 - `src/lib/supabase.ts` – Exports `supabase` (anon client) and `supabaseAdmin` (service-role client)
-- `src/db/` – base SQL applied manually to Supabase: `schema.sql` → `functions.sql` → `rls.sql` → `seed.sql`. These base files are **not** kept in sync with later changes: the live schema is those files plus every file in `src/db/migrations/` (`001`…`030`, including `029b`, run in order by hand in the Supabase SQL editor; SQL cannot run locally, so a migration is unrun until the user applies it).
+- `src/db/` – base SQL applied manually to Supabase: `schema.sql` → `functions.sql` → `rls.sql` → `seed.sql`. These base files are **not** kept in sync with later changes: the live schema is those files plus every file in `src/db/migrations/` (`001`…`032`, including `029b`, `031a`, `031b`, `031c` and `031d`, run in order by hand in the Supabase SQL editor; SQL cannot run locally, so a migration is unrun until the user applies it).
 - Admin routes live below `app.use('/api/admin', requireUser, requireRole('admin'))` (default-deny). Put new admin routes under it. Venue state changes go through `SECURITY DEFINER` RPCs called with `supabaseAdmin`; **every new function must `REVOKE EXECUTE ... FROM PUBLIC, anon, authenticated` and `GRANT` to `service_role`** (new functions are executable by everyone by default).
 - `apps/api` has no tsconfig, so `npm run check-types` skips it. Typecheck ad hoc: `cd apps/api && npx tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --esModuleInterop --skipLibCheck src/index.ts` (expect the 13 old errors only). Its `build` script does not produce a working `dist`, so only dev (`tsx`) is supported; a production deployment needs a build step first.
 
@@ -124,3 +130,16 @@ The real values of these variables live in the untracked env files (`apps/api/.e
 - There is no staging database. Live checks run against the real Supabase project: create fixtures with a `TEST – ` name prefix using the service role, never touch real venues or users, and delete everything afterwards, **including the `users` rows** (`auth.admin.deleteUser` does not remove them). Never write credentials into a file git can see.
 - Payment data never enters this public repo: real UPI IDs, QR images and payment screenshots are never committed, and test fixtures are generated at run time with fake handles (a non-real suffix). A tracked `.githooks/pre-commit` blocks keys, tunnel addresses, real-looking UPI handles and new images or PDFs outside the asset folders; turn it on once per clone with `git config core.hooksPath .githooks`.
 - Rules that stand for the admin venue feature: address is never selected, shown, searched or edited in admin code; no "verified" feature; DB changes are additive and backward compatible.
+
+## Edit Scope
+- When I say a task is 'investigation-only' or 'read-only', do not edit any file except the one(s) I name explicitly (usually `specs/handoff.md`).
+- When I ask a yes/no question, answer yes or no first with a brief reason. Don't write files or give long explanations unless I ask.
+
+## Shell Environment (macOS + zsh)
+- Use `sed -i ''` (BSD sed), or use Python for in-place edits.
+- Quote globs in zsh (e.g. `grep -r 'foo' --include='*.ts'`), because unmatched globs error out.
+- Use absolute paths or `cd` explicitly. Don't assume the working directory persisted.
+
+## Billing / Migrations
+- Migrations are numbered sequentially (e.g. 029, 029b, 031d, 032). Check the latest number before creating a new one.
+- Billing docs containing sensitive details belong in the private repo. Never add them to the public repo.
