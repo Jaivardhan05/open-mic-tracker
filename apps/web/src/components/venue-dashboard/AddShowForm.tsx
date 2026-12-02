@@ -12,8 +12,10 @@ import {
   NumberField,
   PoolLabel,
   PriceField,
+  resolvePrice,
   SpotFormModal,
   ToggleCta,
+  type PriceChoice,
 } from "./SpotFormShared";
 
 interface AddShowFormProps {
@@ -33,15 +35,15 @@ export default function AddShowForm({ onSubmit, onClose }: AddShowFormProps) {
   const [endTime, setEndTime] = useState("");
 
   const [buskingSpots, setBuskingSpots] = useState("0");
-  const [buskingIsFree, setBuskingIsFree] = useState(true);
+  const [buskingChoice, setBuskingChoice] = useState<PriceChoice>(null);
   const [buskingPrice, setBuskingPrice] = useState("");
 
   const [nonBuskingSpots, setNonBuskingSpots] = useState("0");
-  const [nonBuskingIsFree, setNonBuskingIsFree] = useState(true);
+  const [nonBuskingChoice, setNonBuskingChoice] = useState<PriceChoice>(null);
   const [nonBuskingPrice, setNonBuskingPrice] = useState("");
 
   const [hosting, setHosting] = useState(false);
-  const [hostingIsFree, setHostingIsFree] = useState(true);
+  const [hostingChoice, setHostingChoice] = useState<PriceChoice>(null);
   const [hostingPrice, setHostingPrice] = useState("");
 
   const [error, setError] = useState("");
@@ -71,14 +73,31 @@ export default function AddShowForm({ onSubmit, onClose }: AddShowFormProps) {
       return;
     }
 
+    // Every pool that has spots needs an explicit price: Free is sent as 0.
+    const buskingResolved = resolvePrice("Busking", busking, buskingChoice, buskingPrice);
+    if (buskingResolved.error !== undefined) {
+      setError(buskingResolved.error);
+      return;
+    }
+    const nonBuskingResolved = resolvePrice("Non-Busking", nonBusking, nonBuskingChoice, nonBuskingPrice);
+    if (nonBuskingResolved.error !== undefined) {
+      setError(nonBuskingResolved.error);
+      return;
+    }
+    const hostingResolved = resolvePrice("Hosting", hosting ? 1 : 0, hostingChoice, hostingPrice);
+    if (hostingResolved.error !== undefined) {
+      setError(hostingResolved.error);
+      return;
+    }
+
     setIsSubmitting(true);
     const result = await onSubmit({
       date,
       start_time: startTime,
       end_time: endTime,
-      busking: { spots: busking, price: buskingIsFree ? null : Number(buskingPrice) || 0 },
-      non_busking: { spots: nonBusking, price: nonBuskingIsFree ? null : Number(nonBuskingPrice) || 0 },
-      hosting: { enabled: hosting, price: hosting && !hostingIsFree ? Number(hostingPrice) || 0 : null },
+      busking: { spots: busking, price: buskingResolved.value },
+      non_busking: { spots: nonBusking, price: nonBuskingResolved.value },
+      hosting: { enabled: hosting, price: hostingResolved.value },
     });
     setIsSubmitting(false);
 
@@ -129,9 +148,9 @@ export default function AddShowForm({ onSubmit, onClose }: AddShowFormProps) {
           />
           <PriceField
             idPrefix="add-show-busking"
-            isFree={buskingIsFree}
+            choice={buskingChoice}
             price={buskingPrice}
-            setIsFree={setBuskingIsFree}
+            setChoice={setBuskingChoice}
             setPrice={setBuskingPrice}
           />
         </div>
@@ -148,9 +167,9 @@ export default function AddShowForm({ onSubmit, onClose }: AddShowFormProps) {
           />
           <PriceField
             idPrefix="add-show-non-busking"
-            isFree={nonBuskingIsFree}
+            choice={nonBuskingChoice}
             price={nonBuskingPrice}
-            setIsFree={setNonBuskingIsFree}
+            setChoice={setNonBuskingChoice}
             setPrice={setNonBuskingPrice}
           />
         </div>
@@ -169,9 +188,9 @@ export default function AddShowForm({ onSubmit, onClose }: AddShowFormProps) {
             <>
               <PriceField
                 idPrefix="add-show-hosting"
-                isFree={hostingIsFree}
+                choice={hostingChoice}
                 price={hostingPrice}
-                setIsFree={setHostingIsFree}
+                setChoice={setHostingChoice}
                 setPrice={setHostingPrice}
               />
               <HostingPriceNote />

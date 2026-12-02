@@ -147,39 +147,81 @@ export function HostingPriceNote() {
 // Free/Amount price control, shared across all three pool sections in
 // AddShowForm/EditShowForm (previously forked per-form as a single price
 // field before the 3-pool split — see specs/venue-dashboard.md §9.4).
+//
+// Nothing is preselected: `choice` starts as null and the owner must pick Free
+// or type an amount before a pool that has spots can be saved (migration 031d
+// refuses a live spot with no price). See resolvePrice below.
+export type PriceChoice = "free" | "paid" | null;
+
+// The starting choice when a form opens on an existing pool: a saved price of 0
+// is Free, above 0 is an amount, and a missing price (or no pool) stays unchosen.
+export function initialPriceChoice(price: number | null | undefined): PriceChoice {
+  if (price === null || price === undefined) return null;
+  return price > 0 ? "paid" : "free";
+}
+
+const MAX_PRICE_RUPEES = 10000;
+
+// Turns a pool's count + price choice into the value sent to the API. A pool
+// with no spots sends null (its price is ignored). A pool with spots must have
+// chosen Free (sent as 0) or typed an amount above 0, up to 10000, with at most
+// 2 decimals.
+export function resolvePrice(
+  label: string,
+  spots: number,
+  choice: PriceChoice,
+  price: string,
+): { value: number | null; error?: undefined } | { error: string } {
+  if (spots <= 0) return { value: null };
+  if (choice === null) return { error: `${label}: choose Free or enter an amount` };
+  if (choice === "free") return { value: 0 };
+  const text = price.trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) {
+    return { error: `${label}: enter an amount above 0 with at most 2 decimals, or choose Free` };
+  }
+  const amount = Number(text);
+  if (amount <= 0) return { error: `${label}: enter an amount above 0, or choose Free` };
+  if (amount > MAX_PRICE_RUPEES) return { error: `${label}: the amount can be at most ₹${MAX_PRICE_RUPEES}` };
+  return { value: amount };
+}
+
 export function PriceField({
   idPrefix,
-  isFree,
+  choice,
   price,
-  setIsFree,
+  setChoice,
   setPrice,
 }: {
   idPrefix: string;
-  isFree: boolean;
+  choice: PriceChoice;
   price: string;
-  setIsFree: (value: boolean) => void;
+  setChoice: (value: PriceChoice) => void;
   setPrice: (value: string) => void;
 }) {
   return (
-    <div className="flex items-end gap-5">
-      <ToggleCta selected={isFree} variant="free" onClick={() => setIsFree(true)}>
-        Free
-      </ToggleCta>
-      <div className="flex-1">
-        <NumberField
-          id={`${idPrefix}-price`}
-          label="Amount"
-          prefix="₹"
-          value={price}
-          onFocus={() => setIsFree(false)}
-          onChange={(v) => {
-            setIsFree(false);
-            setPrice(v);
-          }}
-          min={0}
-          placeholder="0"
-        />
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-end gap-5">
+        <ToggleCta selected={choice === "free"} variant="free" onClick={() => setChoice("free")}>
+          Free
+        </ToggleCta>
+        <div className="flex-1">
+          <NumberField
+            id={`${idPrefix}-price`}
+            label="Amount"
+            prefix="₹"
+            value={price}
+            onFocus={() => setChoice("paid")}
+            onChange={(v) => {
+              setChoice("paid");
+              setPrice(v);
+            }}
+            min={0}
+            max={MAX_PRICE_RUPEES}
+            placeholder="Enter amount"
+          />
+        </div>
       </div>
+      {choice === null ? <p className="text-xs text-zinc-500">Choose Free or enter an amount.</p> : null}
     </div>
   );
 }

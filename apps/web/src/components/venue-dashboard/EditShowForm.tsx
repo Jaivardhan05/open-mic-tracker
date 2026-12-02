@@ -15,8 +15,11 @@ import {
   NumberField,
   PoolLabel,
   PriceField,
+  initialPriceChoice,
+  resolvePrice,
   SpotFormModal,
   ToggleCta,
+  type PriceChoice,
 } from "./SpotFormShared";
 
 interface EditShowFormProps {
@@ -38,15 +41,15 @@ export default function EditShowForm({ show, onSubmit, onClose }: EditShowFormPr
   const [date, setDate] = useState(show.date);
 
   const [buskingSpots, setBuskingSpots] = useState(String(show.busking?.total_spots ?? 0));
-  const [buskingIsFree, setBuskingIsFree] = useState(!show.busking?.price);
+  const [buskingChoice, setBuskingChoice] = useState<PriceChoice>(initialPriceChoice(show.busking?.price));
   const [buskingPrice, setBuskingPrice] = useState(show.busking?.price ? String(show.busking.price) : "");
 
   const [nonBuskingSpots, setNonBuskingSpots] = useState(String(show.non_busking?.total_spots ?? 0));
-  const [nonBuskingIsFree, setNonBuskingIsFree] = useState(!show.non_busking?.price);
+  const [nonBuskingChoice, setNonBuskingChoice] = useState<PriceChoice>(initialPriceChoice(show.non_busking?.price));
   const [nonBuskingPrice, setNonBuskingPrice] = useState(show.non_busking?.price ? String(show.non_busking.price) : "");
 
   const [hosting, setHosting] = useState(Boolean(show.hosting));
-  const [hostingIsFree, setHostingIsFree] = useState(!show.hosting?.price);
+  const [hostingChoice, setHostingChoice] = useState<PriceChoice>(initialPriceChoice(show.hosting?.price));
   const [hostingPrice, setHostingPrice] = useState(show.hosting?.price ? String(show.hosting.price) : "");
 
   const [error, setError] = useState("");
@@ -76,12 +79,29 @@ export default function EditShowForm({ show, onSubmit, onClose }: EditShowFormPr
       return;
     }
 
+    // Every pool that has spots needs an explicit price: Free is sent as 0.
+    const buskingResolved = resolvePrice("Busking", busking, buskingChoice, buskingPrice);
+    if (buskingResolved.error !== undefined) {
+      setError(buskingResolved.error);
+      return;
+    }
+    const nonBuskingResolved = resolvePrice("Non-Busking", nonBusking, nonBuskingChoice, nonBuskingPrice);
+    if (nonBuskingResolved.error !== undefined) {
+      setError(nonBuskingResolved.error);
+      return;
+    }
+    const hostingResolved = resolvePrice("Hosting", hosting ? 1 : 0, hostingChoice, hostingPrice);
+    if (hostingResolved.error !== undefined) {
+      setError(hostingResolved.error);
+      return;
+    }
+
     setIsSubmitting(true);
     const result = await onSubmit(show.id, {
       date,
-      busking: { spots: busking, price: buskingIsFree ? null : Number(buskingPrice) || 0 },
-      non_busking: { spots: nonBusking, price: nonBuskingIsFree ? null : Number(nonBuskingPrice) || 0 },
-      hosting: { enabled: hosting, price: hosting && !hostingIsFree ? Number(hostingPrice) || 0 : null },
+      busking: { spots: busking, price: buskingResolved.value },
+      non_busking: { spots: nonBusking, price: nonBuskingResolved.value },
+      hosting: { enabled: hosting, price: hostingResolved.value },
     });
     setIsSubmitting(false);
 
@@ -128,9 +148,9 @@ export default function EditShowForm({ show, onSubmit, onClose }: EditShowFormPr
           />
           <PriceField
             idPrefix="edit-show-busking"
-            isFree={buskingIsFree}
+            choice={buskingChoice}
             price={buskingPrice}
-            setIsFree={setBuskingIsFree}
+            setChoice={setBuskingChoice}
             setPrice={setBuskingPrice}
           />
         </div>
@@ -147,9 +167,9 @@ export default function EditShowForm({ show, onSubmit, onClose }: EditShowFormPr
           />
           <PriceField
             idPrefix="edit-show-non-busking"
-            isFree={nonBuskingIsFree}
+            choice={nonBuskingChoice}
             price={nonBuskingPrice}
-            setIsFree={setNonBuskingIsFree}
+            setChoice={setNonBuskingChoice}
             setPrice={setNonBuskingPrice}
           />
         </div>
@@ -168,9 +188,9 @@ export default function EditShowForm({ show, onSubmit, onClose }: EditShowFormPr
             <>
               <PriceField
                 idPrefix="edit-show-hosting"
-                isFree={hostingIsFree}
+                choice={hostingChoice}
                 price={hostingPrice}
-                setIsFree={setHostingIsFree}
+                setChoice={setHostingChoice}
                 setPrice={setHostingPrice}
               />
               <HostingPriceNote />

@@ -1492,17 +1492,28 @@ function parsePoolsBody(body: Record<string, unknown>):
     return { error: 'At least one of busking, non-busking, or hosting must have a spot' };
   }
 
-  function normalizePrice(value: unknown, label: string): number | null | { error: string } {
-    if (value === undefined || value === null || value === '') return null;
-    if (typeof value !== 'number' || value < 0) return { error: `${label} must be a non-negative number` };
+  // A pool that has places must carry a price: Free is sent as 0, never left
+  // out (migration 031d enforces the same rule in the database). A pool with
+  // no places ignores its price, so a missing one is fine there. The range is
+  // the one price_to_paise accepts: 0 to 10000 rupees, at most 2 decimals.
+  function normalizePrice(value: unknown, label: string, required: boolean): number | null | { error: string } {
+    if (value === undefined || value === null || value === '') {
+      return required ? { error: `${label} is required: send 0 for Free` } : null;
+    }
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 10000) {
+      return { error: `${label} must be a number from 0 to 10000` };
+    }
+    if (Math.abs(value * 100 - Math.round(value * 100)) > 1e-6) {
+      return { error: `${label} can have at most 2 decimal places` };
+    }
     return value;
   }
 
-  const buskingPrice = normalizePrice(busking_price, 'busking_price');
+  const buskingPrice = normalizePrice(busking_price, 'busking_price', busking_spots > 0);
   if (buskingPrice !== null && typeof buskingPrice === 'object') return buskingPrice;
-  const nonBuskingPrice = normalizePrice(non_busking_price, 'non_busking_price');
+  const nonBuskingPrice = normalizePrice(non_busking_price, 'non_busking_price', non_busking_spots > 0);
   if (nonBuskingPrice !== null && typeof nonBuskingPrice === 'object') return nonBuskingPrice;
-  const hostingPrice = normalizePrice(hosting_price, 'hosting_price');
+  const hostingPrice = normalizePrice(hosting_price, 'hosting_price', hosting);
   if (hostingPrice !== null && typeof hostingPrice === 'object') return hostingPrice;
 
   return {
