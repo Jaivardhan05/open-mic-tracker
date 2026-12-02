@@ -13,6 +13,7 @@ import { useVenueShows } from "@/hooks/useVenueShows";
 import type { AuthUser } from "@/lib/auth";
 
 import AddShowForm from "./AddShowForm";
+import BillingSection from "./billing/BillingSection";
 import CancelShowDialog from "./CancelShowDialog";
 import CancellationWindowSection from "./CancellationWindowSection";
 import EditShowForm from "./EditShowForm";
@@ -83,6 +84,8 @@ export default function VenueProducerDashboard({ user }: VenueProducerDashboardP
       </section>
 
       <VenueNoticesSection />
+
+      <BillingSection />
 
       <VenueShowsListSection
         shows={shows}

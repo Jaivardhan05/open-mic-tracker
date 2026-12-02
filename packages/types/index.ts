@@ -721,3 +721,175 @@ export interface BillingNotification {
   created_at: string;
   read_at: string | null;
 }
+
+// ---------------------------------------------------------------------------
+// Owner billing API (Step 3). TYPES ONLY.
+// ---------------------------------------------------------------------------
+
+/** Why billing cannot be used right now (gate codes from the SQL functions). */
+export type OwnerBillingInactiveReason = 'billing_off' | 'venue_not_active' | 'ambiguous_venue';
+
+export interface OwnerBillingSettingsView {
+  venue_id: string;
+  venue_name: string;
+  /** False while the global switch, the start date or the venue flag is off, or the venue is not live. */
+  active: boolean;
+  reason: OwnerBillingInactiveReason | null;
+  payee_upi_id: string | null;
+  payee_name: string | null;
+  utr_required: boolean;
+  due_days: number;
+}
+
+export interface OwnerHeldComedian {
+  comedian_id: string;
+  comedian_name: string;
+  spots: number;
+  reason: 'escalated' | 'too_many_open_bills';
+}
+
+export interface OwnerUnbilledSummary {
+  enabled: boolean;
+  reason?: OwnerBillingInactiveReason;
+  spots?: number;
+  comedians?: number;
+  total_paise?: number;
+  oldest_show_date?: string | null;
+  days_waiting?: number | null;
+  unpriced_spots?: number;
+  open_batch?: { id: string; opened_at: string; hours_open: number } | null;
+  held?: OwnerHeldComedian[];
+}
+
+/** What each coverage choice would bill, before anything is created. */
+export interface OwnerCoveragePreview {
+  kind: BillingCoverageKind;
+  from: string | null;
+  to: string | null;
+  comedians: number;
+  spots: number;
+  total_paise: number;
+  unpriced_spots: number;
+}
+
+export interface OwnerBillLineView {
+  id: string;
+  show_date: string;
+  start_time: string;
+  end_time: string;
+  label: string;
+  spot_type: string;
+  amount_paise: number;
+  active: boolean;
+  removed_category: BillLineRemovedCategory | null;
+  removed_reason: string | null;
+  /** True when the show moved or changed after the line was made; the owner must acknowledge. */
+  flagged: boolean;
+}
+
+export interface OwnerDraftBillView {
+  id: string;
+  comedian_id: string;
+  comedian_name: string;
+  needs_review: boolean;
+  active_total_paise: number;
+  covers_from: string | null;
+  covers_to: string | null;
+  /** Set when the comedian would be held at send (cap or escalation). */
+  held_reason: OwnerHeldComedian['reason'] | null;
+  lines: OwnerBillLineView[];
+}
+
+export interface OwnerBatchView {
+  id: string;
+  coverage_kind: BillingCoverageKind;
+  covers_from: string | null;
+  covers_to: string | null;
+  created_at: string;
+  fingerprint: string;
+  flagged_bills: number;
+  unpriced_spots: number;
+  /** Spots that go back to the pool if the batch is discarded. */
+  active_spots: number;
+  total_paise: number;
+  bills: OwnerDraftBillView[];
+}
+
+export interface OwnerBatchResponse {
+  /** False when billing is not usable for this venue; `batch` is then null. */
+  active: boolean;
+  reason: OwnerBillingInactiveReason | null;
+  batch: OwnerBatchView | null;
+}
+
+export interface OwnerSendBillsResult {
+  batch_id: string;
+  sent: number;
+  voided: number;
+  held: { bill_id: string; comedian_id: string; comedian_name: string; reason: string }[];
+  total_paise: number;
+  due_at: string;
+}
+
+// ---------------------------------------------------------------------------
+// Comedian bills API (Step 4). TYPES ONLY.
+// ---------------------------------------------------------------------------
+
+export interface ComedianBillLineView {
+  id: string;
+  show_date: string;
+  start_time: string;
+  end_time: string;
+  spot_type: string;
+  label: string;
+  amount_paise: number;
+}
+
+/** One bill as the comedian sees it. Drafts, void and superseded bills are never sent. */
+export interface ComedianBillView {
+  id: string;
+  bill_number: string;
+  venue_name: string;
+  status: BillStatus;
+  amount_due_paise: number;
+  due_at: string | null;
+  sent_at: string | null;
+  covers_from: string | null;
+  covers_to: string | null;
+  /** 1 for an original bill; higher for a revision. */
+  revision: number;
+  payee_upi_id: string | null;
+  payee_name: string | null;
+  utr_required: boolean;
+  lines: ComedianBillLineView[];
+  /** Whole days until the due date (negative once overdue). Computed by the server. */
+  days_left: number | null;
+  overdue: boolean;
+  due_soon: boolean;
+  /** An admin is looking at this bill (escalated). */
+  with_admin: boolean;
+  /** `sent` or `rejected`: the comedian has something to do. */
+  needs_action: boolean;
+}
+
+export interface ComedianBillMessageView {
+  id: string;
+  author_role: BillMessageAuthorRole;
+  kind: BillMessageKind;
+  /** Plain text only. Never rendered as markup. */
+  body: string;
+  revision: number;
+  created_at: string;
+}
+
+export interface ComedianBillDetail {
+  bill: ComedianBillView;
+  thread: ComedianBillMessageView[];
+}
+
+export interface ComedianBillingStatus {
+  /** Bills with status `sent` or `rejected`. */
+  action_needed: number;
+  overdue: number;
+  unread_notices: number;
+}

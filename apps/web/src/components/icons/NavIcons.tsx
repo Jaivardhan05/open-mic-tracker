@@ -259,3 +259,13 @@ export function IconLogout({ className }: IconProps) {
     </svg>
   );
 }
+
+export function IconPayments({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="1.833" y="3.5" width="12.334" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M1.833 6.5h12.334" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M4.5 10h2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}

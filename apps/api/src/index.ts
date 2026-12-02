@@ -8,6 +8,8 @@ import { validatePhotoUrls } from '@repo/types/photoHosts.js';
 import type { AdminVenueDetail, AdminVenueListResponse, VenueDisplayStatus } from '@repo/types';
 import { supabase, supabaseAdmin } from './lib/supabase.js';
 import { runBillingStartupCheck } from './billing/startup.js';
+import { registerOwnerBillingRoutes } from './payments/owner.js';
+import { registerComedianBillingRoutes } from './payments/me.js';
 
 interface AuthedRequest extends Request {
   userId?: string;
@@ -1992,6 +1994,11 @@ app.get('/api/spot-requests/mine', requireUser, requireRole('comedian'), async (
 
   res.status(200).json(result);
 });
+
+// Owner billing routes (manual-payment flow, Step 3): /api/owner/billing/*
+registerOwnerBillingRoutes(app, { requireUser, requireRole, supabaseAdmin });
+// Comedian billing routes (Step 4): /api/me/bills, /api/me/billing-status, /api/me/notifications
+registerComedianBillingRoutes(app, { requireUser, requireRole, supabaseAdmin });
 
 // Billing config check (exits only when billing is on and NODE_ENV=production; see billing/startup.ts)
 await runBillingStartupCheck();

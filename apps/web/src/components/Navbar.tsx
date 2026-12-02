@@ -5,7 +5,8 @@ import { useRouter, usePathname } from 'next/navigation';
 import BrandMark from './BrandMark';
 import { useAuth } from '../context/AuthContext';
 import { getDisplayFirstName } from '../lib/formatName';
-import { IconHome, IconVenues, IconInfo, IconMail, IconClose, IconLogout, IconUser } from './icons/NavIcons';
+import { IconHome, IconVenues, IconInfo, IconMail, IconClose, IconLogout, IconUser, IconPayments } from './icons/NavIcons';
+import { useBillingStatus } from '../hooks/useBillingStatus';
 
 const links = [
   { label: 'Home', href: '/home', icon: IconHome },
@@ -13,6 +14,9 @@ const links = [
   { label: 'About', href: '/support', icon: IconInfo },
   { label: 'Contact', href: '/support#contact', icon: IconMail },
 ];
+
+// Comedians only until Step 6 (owners get a bills page then). Placed after Venues.
+const paymentsLink = { label: 'Payments', href: '/payments', icon: IconPayments };
 
 const profileSubLinks = [
   { label: 'My Profile', href: '/profile' },
@@ -41,6 +45,10 @@ export default function Navbar() {
     }
   }
 
+  const isComedian = user?.role === 'comedian';
+  const { dot: paymentsDot } = useBillingStatus(isComedian, pathname);
+  const visibleLinks = isComedian ? [links[0]!, links[1]!, paymentsLink, ...links.slice(2)] : links;
+
   function isActive(link: (typeof links)[number]) {
     if (link.label === 'Contact') return false;
     return pathname === link.href.split('#')[0];
@@ -54,7 +62,7 @@ export default function Navbar() {
         <BrandMark variant="nav" />
 
         <div className="hidden md:flex items-center gap-8">
-          {links.map((link) => {
+          {visibleLinks.map((link) => {
             const active = isActive(link);
             return (
               <a
@@ -65,7 +73,12 @@ export default function Navbar() {
                   active ? 'text-white after:w-full' : 'text-zinc-400 hover:text-white after:w-0'
                 }`}
               >
-                {link.label}
+                <span className="relative">
+                  {link.label}
+                  {link.label === 'Payments' && paymentsDot ? (
+                    <span aria-label="Needs your attention" className="absolute -right-2.5 -top-1 h-2 w-2 rounded-full bg-[#f59e0b]" />
+                  ) : null}
+                </span>
               </a>
             );
           })}
@@ -140,7 +153,7 @@ export default function Navbar() {
 
           <div className="w-full h-px bg-zinc-700/40 mb-6" />
 
-          {links.map((link) => {
+          {visibleLinks.map((link) => {
             const active = isActive(link);
             const Icon = link.icon;
             return (
@@ -161,6 +174,9 @@ export default function Navbar() {
                   }`}
                 />
                 <span className="flex-1">{link.label}</span>
+                {link.label === 'Payments' && paymentsDot ? (
+                  <span aria-label="Needs your attention" className="h-2 w-2 rounded-full bg-[#f59e0b]" />
+                ) : null}
               </a>
             );
           })}

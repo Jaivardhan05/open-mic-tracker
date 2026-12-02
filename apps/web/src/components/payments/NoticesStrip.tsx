@@ -1,0 +1,54 @@
+"use client";
+
+import { useState } from "react";
+
+import type { BillingNotification } from "@repo/types";
+
+interface NoticesStripProps {
+  notices: BillingNotification[];
+  onMarkAllRead: () => Promise<{ success: boolean; error?: string }>;
+}
+
+// Notices stay unread until the comedian presses "Mark all as read"; opening the page never
+// marks anything. Title and body are plain text.
+export default function NoticesStrip({ notices, onMarkAllRead }: NoticesStripProps) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (notices.length === 0) return null;
+  const unread = notices.filter((n) => n.read_at === null).length;
+
+  async function handle() {
+    setError("");
+    setBusy(true);
+    const r = await onMarkAllRead();
+    setBusy(false);
+    if (!r.success) setError(r.error ?? "Couldn't mark notices as read.");
+  }
+
+  return (
+    <section aria-labelledby="notices-heading" className="glass-panel rounded-2xl p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="notices-heading" className="font-[family-name:var(--font-bebas)] text-2xl uppercase tracking-[0.04em] text-white">
+          Notices {unread > 0 ? <span className="text-[#38bdf8]">({unread} new)</span> : null}
+        </h2>
+        <button
+          type="button"
+          disabled={busy || unread === 0}
+          onClick={handle}
+          className="min-h-[44px] rounded-lg border border-white/15 px-3 text-xs font-semibold text-[#38bdf8] transition-colors hover:border-[#38bdf8]/60 disabled:opacity-40"
+        >
+          {busy ? "Saving…" : "Mark all as read"}
+        </button>
+      </div>
+      <ul className="mt-3 grid gap-2">
+        {notices.map((n) => (
+          <li key={n.id} className={`rounded-xl border p-3 text-sm ${n.read_at === null ? "border-[#38bdf8]/40 bg-[#38bdf8]/5" : "border-white/10"}`}>
+            <p className="font-semibold text-white">{n.title}</p>
+            {n.body ? <p className="mt-0.5 text-zinc-400">{n.body}</p> : null}
+          </li>
+        ))}
+      </ul>
+      {error ? <p className="mt-2 text-sm text-red-400">{error}</p> : null}
+    </section>
+  );
+}

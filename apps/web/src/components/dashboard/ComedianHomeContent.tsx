@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 
 import type { Show, Venue } from "@repo/types";
 
@@ -9,10 +10,18 @@ import BrandMark from "@/components/BrandMark";
 import VenueCard from "@/components/VenueCard";
 import VenueDetailSheet from "@/components/VenueDetailSheet";
 import RemindersSection from "@/components/dashboard/RemindersSection";
+import HomeBillsCard from "@/components/payments/HomeBillsCard";
+import ReminderModal from "@/components/payments/ReminderModal";
 import { useComedianBookings } from "@/hooks/useComedianBookings";
+import { useBillReminder } from "@/hooks/useBillReminder";
+import { useMyBills } from "@/hooks/useMyBills";
 import { useMySpotRequests } from "@/hooks/useMySpotRequests";
 
 export default function ComedianHomeContent() {
+  const router = useRouter();
+  const { bills, isLoading: isBillsLoading } = useMyBills();
+  const actionBills = bills.filter((b) => b.needs_action);
+  const reminder = useBillReminder(actionBills, isBillsLoading);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [selectedVenue, setSelectedVenue] = useState<Venue | null>(null);
   const [selectedVenueShows, setSelectedVenueShows] = useState<Show[]>([]);
@@ -69,6 +78,8 @@ export default function ComedianHomeContent() {
         </p>
       </section>
 
+      <HomeBillsCard bills={actionBills} onViewAll={() => router.push("/payments")} />
+
       <RemindersSection
         bookings={bookings}
         isLoading={isBookingsLoading}
@@ -102,6 +113,17 @@ export default function ComedianHomeContent() {
         onBook={handleBookSpot}
         onCancel={handleCancelFromSheet}
       />
+
+      {reminder.show ? (
+        <ReminderModal
+          bills={actionBills}
+          onView={() => {
+            reminder.dismiss();
+            router.push("/payments");
+          }}
+          onLater={reminder.dismiss}
+        />
+      ) : null}
     </>
   );
 }
