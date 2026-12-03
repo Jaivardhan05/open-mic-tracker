@@ -882,9 +882,23 @@ export interface ComedianBillMessageView {
   created_at: string;
 }
 
+export interface ComedianSubmissionView {
+  id: string;
+  attempt_no: number;
+  status: 'pending' | 'accepted' | 'rejected';
+  utr: string | null;
+  submitted_at: string;
+  decided_at: string | null;
+  decision_reason: string | null;
+  /** Ids for GET /api/billing/files/:fileId/url; files removed by retention are left out. */
+  file_ids: string[];
+}
+
 export interface ComedianBillDetail {
   bill: ComedianBillView;
   thread: ComedianBillMessageView[];
+  /** The comedian's own payment submissions for this bill, newest first. */
+  submissions: ComedianSubmissionView[];
 }
 
 export interface ComedianBillingStatus {

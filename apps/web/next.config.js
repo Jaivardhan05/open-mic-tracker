@@ -24,6 +24,11 @@ const nextConfig = {
     // Same list the API validates venue photos against (packages/types/photoHosts.js).
     remotePatterns: photoRemotePatterns(),
   },
+  experimental: {
+    // The /api proxy below keeps only this much of a request body (10 MB unless set), cutting off
+    // larger uploads. A payment proof is up to 3 images of 5 MB each, plus the form fields.
+    proxyClientMaxBodySize: '17mb',
+  },
   async rewrites() {
     return [
       {

@@ -58,7 +58,8 @@ Mostly types, but it has **two runtime exports** and is `"type": "module"` (the 
 Entry point is `src/index.ts`. Routes are defined inline there (not in a separate router directory). Key areas:
 
 - `src/lib/supabase.ts` – Exports `supabase` (anon client) and `supabaseAdmin` (service-role client)
-- `src/db/` – base SQL applied manually to Supabase: `schema.sql` → `functions.sql` → `rls.sql` → `seed.sql`. These base files are **not** kept in sync with later changes: the live schema is those files plus every file in `src/db/migrations/` (`001`…`032`, including `029b`, `031a`, `031b`, `031c` and `031d`, run in order by hand in the Supabase SQL editor; SQL cannot run locally, so a migration is unrun until the user applies it).
+- `src/payments/` – billing routes registered from `index.ts`: `owner.ts` (`/api/owner/billing`, venue producers) and `me.ts` (`/api/me/*`, comedians: bills, billing status, notifications), plus `upload.ts` (`POST /api/me/bills/:id/submit`, `GET /api/billing/files/:fileId/url`), `proofStorage.ts` (image re-encoding and the private bucket) and `rateLimits.ts` (in-memory per-user limits on the billing routes). The dev server reads `.env` only at start, so restart it after changing a value
+- `src/db/` – base SQL applied manually to Supabase: `schema.sql` → `functions.sql` → `rls.sql` → `seed.sql`. These base files are **not** kept in sync with later changes: the live schema is those files plus every file in `src/db/migrations/` (`001`…`033`, including `029b`, `031a`, `031b`, `031c` and `031d`, run in order by hand in the Supabase SQL editor; SQL cannot run locally, so a migration is unrun until the user applies it).
 - Admin routes live below `app.use('/api/admin', requireUser, requireRole('admin'))` (default-deny). Put new admin routes under it. Venue state changes go through `SECURITY DEFINER` RPCs called with `supabaseAdmin`; **every new function must `REVOKE EXECUTE ... FROM PUBLIC, anon, authenticated` and `GRANT` to `service_role`** (new functions are executable by everyone by default).
 - `apps/api` has no tsconfig, so `npm run check-types` skips it. Typecheck ad hoc: `cd apps/api && npx tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --esModuleInterop --skipLibCheck src/index.ts` (expect the 13 old errors only). Its `build` script does not produce a working `dist`, so only dev (`tsx`) is supported; a production deployment needs a build step first.
 
@@ -74,6 +75,7 @@ Uses the Next.js **App Router**. Routes live in `app/`:
 | `app/admin/venues/` | Admin Page A: venue list with status tiles, search and city filter, review actions |
 | `app/admin/venues/[id]/` | Admin Page B: one venue's dossier (situation, next actions, Pulse stats, editable profile) |
 | `app/profile/` | Profile and `profile/edit` |
+| `app/payments/` | Comedian bills and notices |
 | `app/support/` | Support page |
 | `app/auth/` | Auth page (logged-out visitors, including blocked admin URLs, are sent here) |
 
@@ -84,7 +86,8 @@ Shared client-side code lives in `src/`:
 - `src/context/AuthContext.tsx` – React context wrapping `AuthProvider`; exposes `useAuth()` hook
 - `src/lib/auth.ts` – Auth helpers; user session stored in **localStorage** under key `openmic_user`
 - `src/lib/supabaseClient.ts` – Browser Supabase client (uses `NEXT_PUBLIC_*` env vars); `src/lib/apiClient.ts` – `authorizedFetch` (sends the Supabase bearer token; use it for every admin call)
-- `src/components/` – `Navbar`, `Sidebar` (never change for admin work), `VenueCard`, `VenueDetailSheet`, `BrandMark`, `CtaButton`, `ModalShell` (the shared modal chrome); feature folders `admin/` (venue review, suspend, edit, Pulse), `venue-dashboard/`, `dashboard/`, `profile/`, `venues/`
+- `src/components/` – `Navbar`, `Sidebar` (never change for admin work), `VenueCard`, `VenueDetailSheet`, `BrandMark`, `CtaButton`, `ModalShell` (the shared modal chrome); feature folders `admin/` (venue review, suspend, edit, Pulse), `venue-dashboard/`, `dashboard/`, `profile/`, `venues/`, `payments/`; the owner billing UI is `venue-dashboard/billing/`
+- Modal placement: render a `ModalShell` inside `<main>`, never as a direct child of `.layout-root` (global CSS forces `position: relative` there) and never inside a `glass-panel` (its backdrop filter clips the fixed overlay)
 - `src/hooks/` – data hooks such as `useAdminVenueList`, `useAdminVenue`, `useAdminVenueStats`, `useOwnerVenueStatus`
 
 ### Auth model
@@ -111,6 +114,7 @@ Tailwind CSS v4 with PostCSS. Four Google Fonts are loaded as CSS variables in `
 | `SUPABASE_ANON_KEY` | api | Supabase anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | api | Admin/privileged operations |
 | `PORT` | api | API port (default 8080) |
+| `PAYMENT_PROOF_BUCKET` | api | Name of the private Storage bucket for payment proofs; uploads answer 503 when unset |
 | `CORS_ORIGIN` | api | Additional allowed frontend origin |
 | `NEXT_PUBLIC_SUPABASE_URL` | web | Supabase URL for browser client |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | web | Supabase anon key for browser client |
@@ -142,4 +146,4 @@ The real values of these variables live in the untracked env files (`apps/api/.e
 
 ## Billing / Migrations
 - Migrations are numbered sequentially (e.g. 029, 029b, 031d, 032). Check the latest number before creating a new one.
-- Billing docs containing sensitive details belong in the private repo. Never add them to the public repo.
+- Billing docs containing sensitive details belong in the private `specs/` repo. Never add them to the public repo.

@@ -59,7 +59,7 @@ export default function BillCard({ bill, onOpen }: BillCardProps) {
         onClick={() => onOpen(bill.id)}
         className="mt-3 min-h-[44px] text-sm text-[#38bdf8] underline-offset-2 hover:underline"
       >
-        View details
+        {bill.needs_action ? "View details and submit payment" : "View details"}
       </button>
     </article>
   );

@@ -9,15 +9,20 @@ import { supabase } from "./supabaseClient";
 // phone is already talking to, which then proxies to 8080 server-side
 // (same machine, so "localhost" is correct there). Desktop is unaffected
 // since the page's own origin already is localhost in that case.
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
-export async function authorizedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+export async function accessToken(): Promise<string> {
   const { data: sessionData } = await supabase.auth.getSession();
   const token = sessionData.session?.access_token;
 
   if (!token) {
     throw new Error("Your session has expired. Please log in again.");
   }
+  return token;
+}
+
+export async function authorizedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const token = await accessToken();
 
   return fetch(`${API_URL}${path}`, {
     ...init,

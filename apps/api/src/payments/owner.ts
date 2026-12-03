@@ -1,5 +1,6 @@
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { BillingLimits } from './rateLimits.js';
 import type {
   BillingCoverageKind,
   OwnerBatchResponse,
@@ -20,6 +21,7 @@ interface OwnerDeps {
   requireUser: RequestHandler;
   requireRole: (role: 'venue_producer') => RequestHandler;
   supabaseAdmin: SupabaseClient;
+  limits: BillingLimits;
 }
 
 type AuthedRequest = Request & { userId?: string };
@@ -92,7 +94,7 @@ function lastWeekIst(): { from: string; to: string } {
 
 export function registerOwnerBillingRoutes(app: Express, deps: OwnerDeps): void {
   const { requireUser, requireRole, supabaseAdmin } = deps;
-  const guard: RequestHandler[] = [requireUser, requireRole('venue_producer')];
+  const guard: RequestHandler[] = [requireUser, requireRole('venue_producer'), deps.limits.byMethod];
   const base = '/api/owner/billing';
 
   type Venue = { id: string; name: string };

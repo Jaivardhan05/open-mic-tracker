@@ -12,16 +12,16 @@ import BillDetailSheet from "@/components/payments/BillDetailSheet";
 import NoticesStrip from "@/components/payments/NoticesStrip";
 import { isSettled } from "@/components/payments/format";
 import { useAuth } from "@/context/AuthContext";
-import { fetchBillDetail, useMyBills, useMyNotices } from "@/hooks/useMyBills";
+import { announceBillingChanged, fetchBillDetail, useMyBills, useMyNotices } from "@/hooks/useMyBills";
 
 const SECTION = "font-[family-name:var(--font-bebas)] text-sm uppercase tracking-[0.12em] text-zinc-500";
 
 // The comedian's payments page. Each bill is its own card (decision D1): there is no combined
-// total and no grouping across venues. Read-only for now: paying and asking for a review come later.
+// total and no grouping across venues. Proof of payment is submitted from a bill's detail sheet.
 export default function PaymentsPage() {
   const { user, isLoading: isAuthLoading } = useAuth();
   const router = useRouter();
-  const { bills, isLoading, error } = useMyBills();
+  const { bills, isLoading, error, refetch } = useMyBills();
   const { notices, markAllRead } = useMyNotices();
   const [openId, setOpenId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ComedianBillDetail | null>(null);
@@ -50,6 +50,20 @@ export default function PaymentsPage() {
       cancelled = true;
     };
   }, [openId]);
+
+  // After a submission (or when the bill turned out to have changed): re-read the open bill in
+  // place, the list, and the Navbar dot.
+  async function refreshOpenBill() {
+    announceBillingChanged();
+    void refetch();
+    if (!openId) return;
+    const next = await fetchBillDetail(openId);
+    if (next) setDetail((current) => (current && current.bill.id === next.bill.id ? next : current));
+    else {
+      setDetailError("Couldn't refresh that bill. Please open it again.");
+      setOpenId(null);
+    }
+  }
 
   const { open, settled } = useMemo(() => {
     const o = bills
@@ -118,7 +132,15 @@ export default function PaymentsPage() {
         {/* Inside <main>, not a direct child of .layout-root: globals.css forces position: relative on
             every direct child of .layout-root, which turns this fixed overlay into a block in the page
             flow. Also outside any glass panel (its backdrop-filter would clip the overlay). */}
-        {openId && detail ? <BillDetailSheet bill={detail.bill} thread={detail.thread} onClose={() => setOpenId(null)} /> : null}
+        {openId && detail && detail.bill.id === openId ? (
+          <BillDetailSheet
+            bill={detail.bill}
+            thread={detail.thread}
+            submissions={detail.submissions}
+            onRefresh={() => void refreshOpenBill()}
+            onClose={() => setOpenId(null)}
+          />
+        ) : null}
       </main>
     </div>
   );

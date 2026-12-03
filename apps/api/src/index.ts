@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { networkInterfaces } from 'node:os';
 import cors from 'cors';
 import express from 'express';
 
@@ -10,6 +11,9 @@ import { supabase, supabaseAdmin } from './lib/supabase.js';
 import { runBillingStartupCheck } from './billing/startup.js';
 import { registerOwnerBillingRoutes } from './payments/owner.js';
 import { registerComedianBillingRoutes } from './payments/me.js';
+import { registerPaymentSubmissionRoutes } from './payments/upload.js';
+import { createProofStorage } from './payments/proofStorage.js';
+import { createBillingLimits } from './payments/rateLimits.js';
 
 interface AuthedRequest extends Request {
   userId?: string;
@@ -113,10 +117,20 @@ const allowedOrigins = [
   process.env.CORS_ORIGIN ?? '',
 ].filter(Boolean);
 
+// Testing on a phone over the LAN: the page comes from this machine's network address, and the web
+// dev server forwards that Origin to the API. Allowed outside production only, and only for this
+// machine's own current addresses (they change with DHCP, so they are read on each request).
+function isOwnLanOrigin(origin: string): boolean {
+  if (process.env.NODE_ENV === 'production') return false;
+  return Object.values(networkInterfaces())
+    .flat()
+    .some((a) => a !== undefined && a.family === 'IPv4' && !a.internal && origin === `http://${a.address}:3000`);
+}
+
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (!origin || allowedOrigins.includes(origin) || isOwnLanOrigin(origin)) {
         callback(null, true);
       } else {
         callback(new Error('Not allowed by CORS'));
@@ -1995,10 +2009,19 @@ app.get('/api/spot-requests/mine', requireUser, requireRole('comedian'), async (
   res.status(200).json(result);
 });
 
+const billingLimits = createBillingLimits();
 // Owner billing routes (manual-payment flow, Step 3): /api/owner/billing/*
-registerOwnerBillingRoutes(app, { requireUser, requireRole, supabaseAdmin });
+registerOwnerBillingRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
 // Comedian billing routes (Step 4): /api/me/bills, /api/me/billing-status, /api/me/notifications
-registerComedianBillingRoutes(app, { requireUser, requireRole, supabaseAdmin });
+registerComedianBillingRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
+// Payment submission (Step 5): POST /api/me/bills/:id/submit and GET /api/billing/files/:fileId/url
+registerPaymentSubmissionRoutes(app, {
+  requireUser,
+  requireRole,
+  supabaseAdmin,
+  storage: createProofStorage(supabaseAdmin),
+  limits: billingLimits,
+});
 
 // Billing config check (exits only when billing is on and NODE_ENV=production; see billing/startup.ts)
 await runBillingStartupCheck();

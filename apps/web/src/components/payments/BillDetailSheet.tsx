@@ -1,6 +1,8 @@
 "use client";
 
-import type { ComedianBillMessageView, ComedianBillView } from "@repo/types";
+import { useState } from "react";
+
+import type { ComedianBillMessageView, ComedianBillView, ComedianSubmissionView } from "@repo/types";
 
 import CtaButton from "@/components/CtaButton";
 import ModalShell from "@/components/ModalShell";
@@ -8,6 +10,8 @@ import ModalShell from "@/components/ModalShell";
 import CopyButton from "./CopyButton";
 import MessageThread from "./MessageThread";
 import StatusBadge from "./StatusBadge";
+import SubmissionHistory from "./SubmissionHistory";
+import SubmitPaymentForm from "./SubmitPaymentForm";
 import {
   SPOT_TYPE_LABELS,
   dueBadge,
@@ -23,21 +27,25 @@ import {
 interface BillDetailSheetProps {
   bill: ComedianBillView;
   thread: ComedianBillMessageView[];
+  submissions?: ComedianSubmissionView[];
+  /** Re-reads the bill. Without it the sheet is read-only (the design preview). */
+  onRefresh?: () => void;
   onClose: () => void;
 }
 
 const LABEL = "font-[family-name:var(--font-bebas)] text-xs uppercase tracking-[0.12em] text-zinc-500";
 
-// Everything about one bill: the spots, who to pay, the rule for the payment reference, and the
-// messages. Actions (submit payment, ask for a review) arrive in later steps; none appear here.
+// Everything about one bill: the spots, who to pay, the form to submit proof of payment (while the
+// bill needs it), what was already submitted, and the messages. Asking for a review comes later.
 // Render this OUTSIDE any glass panel (a fixed overlay inside one is clipped by its backdrop-filter).
-export default function BillDetailSheet({ bill, thread, onClose }: BillDetailSheetProps) {
+export default function BillDetailSheet({ bill, thread, submissions = [], onRefresh, onClose }: BillDetailSheetProps) {
+  const [uploading, setUploading] = useState(false);
   const badge = dueBadge(bill);
   const settled = isSettled(bill);
   const rev = revisionLabel(bill);
 
   return (
-    <ModalShell title={bill.venue_name} subtitle={`${bill.bill_number}${rev ? ` · ${rev}` : ""}`} onClose={onClose} maxWidthClass="max-w-xl">
+    <ModalShell title={bill.venue_name} subtitle={`${bill.bill_number}${rev ? ` · ${rev}` : ""}`} onClose={onClose} dismissible={!uploading} maxWidthClass="max-w-xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="font-[family-name:var(--font-bebas)] text-3xl tracking-[0.04em] text-white">{formatRupees(bill.amount_due_paise)}</p>
         <div className="flex flex-wrap gap-2">
@@ -80,6 +88,13 @@ export default function BillDetailSheet({ bill, thread, onClose }: BillDetailShe
         </div>
       ) : null}
 
+      {onRefresh && bill.needs_action && bill.payee_upi_id ? (
+        // Keyed by status, so a refreshed bill starts with an empty form.
+        <SubmitPaymentForm key={`${bill.id}:${bill.status}`} bill={bill} onBusyChange={setUploading} onRefresh={onRefresh} />
+      ) : null}
+
+      <SubmissionHistory submissions={submissions} />
+
       <div className="mt-5">
         <p className={LABEL}>Messages</p>
         <div className="mt-2">
@@ -88,7 +103,7 @@ export default function BillDetailSheet({ bill, thread, onClose }: BillDetailShe
       </div>
 
       <div className="mt-5">
-        <CtaButton type="button" onClick={onClose}>
+        <CtaButton type="button" onClick={onClose} disabled={uploading}>
           Close
         </CtaButton>
       </div>

@@ -1,5 +1,6 @@
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { BillingLimits } from './rateLimits.js';
 import type {
   BillMessageAuthorRole,
   BillMessageKind,
@@ -9,17 +10,20 @@ import type {
   ComedianBillMessageView,
   ComedianBillView,
   ComedianBillingStatus,
+  ComedianSubmissionView,
 } from '@repo/types';
 
 // Comedian billing routes (Step 4): what I owe, why, and my notices. Every query filters by the
 // caller's own id and answers 404 for anything that is not theirs. Drafts, void and superseded
 // bills are never returned. Cancelled fees are never shown to the comedian (only active lines).
-// Read-only except "mark notices read". No amounts are accepted from the client.
+// Read-only except "mark notices read" (payments are submitted in upload.ts). No amounts are accepted
+// from the client. The duplicate flag, idempotency keys, storage paths and hashes are never returned.
 
 interface MeDeps {
   requireUser: RequestHandler;
   requireRole: (role: 'comedian') => RequestHandler;
   supabaseAdmin: SupabaseClient;
+  limits: BillingLimits;
 }
 
 type AuthedRequest = Request & { userId?: string };
@@ -76,6 +80,10 @@ type LineRow = {
   amount_paise: number;
 };
 
+type SubmissionRow = Omit<ComedianSubmissionView, 'file_ids'> & {
+  submission_files: { id: string; deleted_at: string | null }[];
+};
+
 function istDay(d: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
 }
@@ -126,7 +134,7 @@ function toView(b: BillRow, lines: LineRow[], now: Date): ComedianBillView {
 
 export function registerComedianBillingRoutes(app: Express, deps: MeDeps): void {
   const { requireUser, requireRole, supabaseAdmin } = deps;
-  const guard: RequestHandler[] = [requireUser, requireRole('comedian')];
+  const guard: RequestHandler[] = [requireUser, requireRole('comedian'), deps.limits.byMethod];
 
   function fail500(res: Response, where: string, error: { message?: string } | null) {
     console.error(`[me-billing] ${where}:`, error?.message);
@@ -215,7 +223,24 @@ export function registerComedianBillingRoutes(app: Express, deps: MeDeps): void 
       revision: m.revision as number,
       created_at: m.created_at as string,
     }));
-    const body: ComedianBillDetail = { bill: toView(bill, lines.get(bill.id) ?? [], new Date()), thread };
+    const { data: subs, error: eS } = await supabaseAdmin
+      .from('payment_submissions')
+      .select('id, attempt_no, status, utr, submitted_at, decided_at, decision_reason, submission_files(id, deleted_at, created_at)')
+      .eq('bill_id', bill.id)
+      .eq('comedian_id', req.userId as string)
+      .order('attempt_no', { ascending: false });
+    if (eS) return fail500(res, 'submissions', eS);
+    const submissions: ComedianSubmissionView[] = ((subs ?? []) as unknown as SubmissionRow[]).map((s) => ({
+      id: s.id,
+      attempt_no: s.attempt_no,
+      status: s.status,
+      utr: s.utr,
+      submitted_at: s.submitted_at,
+      decided_at: s.decided_at,
+      decision_reason: s.decision_reason,
+      file_ids: s.submission_files.filter((f) => !f.deleted_at).map((f) => f.id),
+    }));
+    const body: ComedianBillDetail = { bill: toView(bill, lines.get(bill.id) ?? [], new Date()), thread, submissions };
     res.status(200).json(body);
   });
 
