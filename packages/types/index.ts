@@ -907,3 +907,70 @@ export interface ComedianBillingStatus {
   overdue: number;
   unread_notices: number;
 }
+
+// ---- Owner verification (Step 6) -------------------------------------------------------------
+
+/** One sent bill as its venue owner sees it. Drafts and replaced bills are never listed. */
+export interface OwnerBillView {
+  id: string;
+  bill_number: string;
+  venue_name: string;
+  comedian_name: string;
+  status: BillStatus;
+  amount_due_paise: number;
+  due_at: string | null;
+  sent_at: string | null;
+  covers_from: string | null;
+  covers_to: string | null;
+  revision: number;
+  /** The rule the bill was sent under. */
+  utr_required: boolean;
+  /** Times a payment on this bill has been rejected. */
+  reject_count: number;
+  /** A show or request behind a fee changed after the bill was made. */
+  needs_review: boolean;
+  /** An admin has been asked to look at this bill. */
+  with_admin: boolean;
+  overdue: boolean;
+  /** When the payment now waiting for a decision was submitted; null if none is waiting. */
+  waiting_since: string | null;
+  lines: ComedianBillLineView[];
+}
+
+export interface OwnerSubmissionView {
+  id: string;
+  attempt_no: number;
+  revision: number;
+  status: PaymentSubmissionStatus;
+  amount_paise: number;
+  /** As typed by the comedian; not proof of anything. */
+  utr: string | null;
+  /** The owner's own UTR, recorded at accept. */
+  verified_utr: string | null;
+  amount_received_paise: number | null;
+  /** A warning only. It never says which bill, venue or person matched. */
+  duplicate_flag: PaymentFileDupFlag;
+  submitted_at: string;
+  decided_at: string | null;
+  decision_reason: string | null;
+  file_ids: string[];
+}
+
+export interface OwnerBillDetail {
+  bill: OwnerBillView;
+  thread: ComedianBillMessageView[];
+  /** Newest first. */
+  submissions: OwnerSubmissionView[];
+}
+
+export interface OwnerBillingStatus {
+  /** Bills with a payment waiting for the owner's decision. */
+  waiting: number;
+  unread_notices: number;
+}
+
+export interface OwnerDecisionResponse {
+  status: BillStatus;
+  /** The decision had already been made; nothing changed this time. */
+  replayed: boolean;
+}

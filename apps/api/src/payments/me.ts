@@ -13,7 +13,8 @@ import type {
   ComedianSubmissionView,
 } from '@repo/types';
 
-// Comedian billing routes (Step 4): what I owe, why, and my notices. Every query filters by the
+// Comedian billing routes (Step 4): what I owe, why, and my notices (the notice routes also serve
+// venue owners). Every query filters by the
 // caller's own id and answers 404 for anything that is not theirs. Drafts, void and superseded
 // bills are never returned. Cancelled fees are never shown to the comedian (only active lines).
 // Read-only except "mark notices read" (payments are submitted in upload.ts). No amounts are accepted
@@ -89,7 +90,7 @@ function istDay(d: Date): string {
 }
 
 /** Whole India-time calendar days from today to the due day. Negative once the due day has passed. */
-function daysLeft(dueAt: string | null, now: Date): number | null {
+export function istDaysLeft(dueAt: string | null, now: Date): number | null {
   if (!dueAt) return null;
   const due = new Date(`${istDay(new Date(dueAt))}T00:00:00Z`).getTime();
   const today = new Date(`${istDay(now)}T00:00:00Z`).getTime();
@@ -99,7 +100,7 @@ function daysLeft(dueAt: string | null, now: Date): number | null {
 function toView(b: BillRow, lines: LineRow[], now: Date): ComedianBillView {
   const needsAction = NEEDS_ACTION.includes(b.status);
   const overdue = needsAction && b.due_at !== null && new Date(b.due_at).getTime() < now.getTime();
-  const left = daysLeft(b.due_at, now);
+  const left = istDaysLeft(b.due_at, now);
   const settled = ['accepted', 'paid_offline', 'waived', 'closed_by_admin'].includes(b.status);
   return {
     id: b.id,
@@ -135,6 +136,9 @@ function toView(b: BillRow, lines: LineRow[], now: Date): ComedianBillView {
 export function registerComedianBillingRoutes(app: Express, deps: MeDeps): void {
   const { requireUser, requireRole, supabaseAdmin } = deps;
   const guard: RequestHandler[] = [requireUser, requireRole('comedian'), deps.limits.byMethod];
+  // Notices belong to whoever they were written for (comedians and venue owners): any signed-in
+  // user, and always filtered to their own rows.
+  const ownNotices: RequestHandler[] = [requireUser, deps.limits.byMethod];
 
   function fail500(res: Response, where: string, error: { message?: string } | null) {
     console.error(`[me-billing] ${where}:`, error?.message);
@@ -267,7 +271,7 @@ export function registerComedianBillingRoutes(app: Express, deps: MeDeps): void 
 
   // ---- notices -------------------------------------------------------------------------------
 
-  app.get('/api/me/notifications', ...guard, async (req: AuthedRequest, res: Response) => {
+  app.get('/api/me/notifications', ...ownNotices, async (req: AuthedRequest, res: Response) => {
     res.set('Cache-Control', 'no-store');
     const { data, error } = await supabaseAdmin
       .from('notifications')
@@ -279,9 +283,9 @@ export function registerComedianBillingRoutes(app: Express, deps: MeDeps): void 
     res.status(200).json((data ?? []) as BillingNotification[]);
   });
 
-  // "Mark as read" is only ever pressed by the comedian: nothing marks a notice read by itself.
+  // "Mark as read" is only ever pressed by the user: nothing marks a notice read by itself.
   // No body = every unread notice of the caller; `ids` = just those (and still only the caller's).
-  app.post('/api/me/notifications/read', ...guard, async (req: AuthedRequest, res: Response) => {
+  app.post('/api/me/notifications/read', ...ownNotices, async (req: AuthedRequest, res: Response) => {
     const { ids } = (req.body ?? {}) as { ids?: unknown };
     let query = supabaseAdmin
       .from('notifications')

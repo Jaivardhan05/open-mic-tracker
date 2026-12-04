@@ -15,7 +15,7 @@ const links = [
   { label: 'Contact', href: '/support#contact', icon: IconMail },
 ];
 
-// Comedians only until Step 6 (owners get a bills page then). Placed after Venues.
+// Comedians and venue owners. Placed after Venues.
 const paymentsLink = { label: 'Payments', href: '/payments', icon: IconPayments };
 
 const profileSubLinks = [
@@ -45,9 +45,9 @@ export default function Navbar() {
     }
   }
 
-  const isComedian = user?.role === 'comedian';
-  const { dot: paymentsDot } = useBillingStatus(isComedian, pathname);
-  const visibleLinks = isComedian ? [links[0]!, links[1]!, paymentsLink, ...links.slice(2)] : links;
+  const hasPayments = user?.role === 'comedian' || user?.role === 'venue_producer';
+  const { dot: paymentsDot } = useBillingStatus(user?.role, pathname);
+  const visibleLinks = hasPayments ? [links[0]!, links[1]!, paymentsLink, ...links.slice(2)] : links;
 
   function isActive(link: (typeof links)[number]) {
     if (link.label === 'Contact') return false;

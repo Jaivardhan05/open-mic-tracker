@@ -10,6 +10,7 @@ import type { AdminVenueDetail, AdminVenueListResponse, VenueDisplayStatus } fro
 import { supabase, supabaseAdmin } from './lib/supabase.js';
 import { runBillingStartupCheck } from './billing/startup.js';
 import { registerOwnerBillingRoutes } from './payments/owner.js';
+import { registerOwnerDecisionRoutes } from './payments/decisions.js';
 import { registerComedianBillingRoutes } from './payments/me.js';
 import { registerPaymentSubmissionRoutes } from './payments/upload.js';
 import { createProofStorage } from './payments/proofStorage.js';
@@ -2012,6 +2013,9 @@ app.get('/api/spot-requests/mine', requireUser, requireRole('comedian'), async (
 const billingLimits = createBillingLimits();
 // Owner billing routes (manual-payment flow, Step 3): /api/owner/billing/*
 registerOwnerBillingRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
+
+// Sent bills as the venue owner sees them, and the owner's accept or reject.
+registerOwnerDecisionRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
 // Comedian billing routes (Step 4): /api/me/bills, /api/me/billing-status, /api/me/notifications
 registerComedianBillingRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
 // Payment submission (Step 5): POST /api/me/bills/:id/submit and GET /api/billing/files/:fileId/url

@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import type { ComedianSubmissionView } from "@repo/types";
 
+import CtaButton from "@/components/CtaButton";
 import { fetchProofUrl } from "@/hooks/useSubmitPayment";
 
 import StatusBadge from "./StatusBadge";
@@ -33,9 +34,9 @@ function Proof({ fileId, number }: { fileId: string; number: number }) {
 
   return (
     <li>
-      <button type="button" onClick={toggle} disabled={state === "loading"} className="min-h-[44px] text-sm text-[#38bdf8] underline-offset-2 hover:underline">
+      <CtaButton type="button" className="min-h-[44px]" onClick={toggle} disabled={state === "loading"}>
         {state === "loading" ? "Loading…" : `${url ? "Hide" : "View"} screenshot ${number}`}
-      </button>
+      </CtaButton>
       {state === "failed" ? <p className="text-xs text-red-400">Couldn&apos;t open it. Please try again.</p> : null}
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element -- a short-lived signed link, which next/image must not cache

@@ -2,6 +2,7 @@
 
 import type { ComedianBillView } from "@repo/types";
 
+import CtaButton from "@/components/CtaButton";
 import CopyButton from "./CopyButton";
 import StatusBadge from "./StatusBadge";
 import { dueBadge, formatDue, formatRange, formatRupees, isSettled, revisionLabel, statusLabel } from "./format";
@@ -19,7 +20,7 @@ export default function BillCard({ bill, onOpen }: BillCardProps) {
   const rev = revisionLabel(bill);
 
   return (
-    <article className={`content-glass rounded-2xl p-4 ${settled ? "opacity-80" : ""}`}>
+    <article className={`glass-panel rounded-2xl p-5 ${settled ? "opacity-80" : ""}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="truncate font-bold text-white">{bill.venue_name}</h3>
@@ -54,13 +55,11 @@ export default function BillCard({ bill, onOpen }: BillCardProps) {
         </div>
       ) : null}
 
-      <button
-        type="button"
-        onClick={() => onOpen(bill.id)}
-        className="mt-3 min-h-[44px] text-sm text-[#38bdf8] underline-offset-2 hover:underline"
-      >
-        {bill.needs_action ? "View details and submit payment" : "View details"}
-      </button>
+      <div className="mt-3">
+        <CtaButton type="button" className="min-h-[44px]" onClick={() => onOpen(bill.id)}>
+          {bill.needs_action ? "View details and submit payment" : "View details"}
+        </CtaButton>
+      </div>
     </article>
   );
 }

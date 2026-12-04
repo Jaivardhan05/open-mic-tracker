@@ -2,6 +2,7 @@
 
 import type { ComedianBillView } from "@repo/types";
 
+import CtaButton from "@/components/CtaButton";
 import StatusBadge from "./StatusBadge";
 import { dueBadge, formatRupees } from "./format";
 
@@ -41,9 +42,11 @@ export default function HomeBillsCard({ bills, onViewAll }: HomeBillsCardProps) 
           })}
         </ul>
         {more > 0 ? <p className="mt-2 text-xs text-zinc-500">and {more} more</p> : null}
-        <button type="button" onClick={onViewAll} className="mt-3 min-h-[44px] text-sm text-[#38bdf8] underline-offset-2 hover:underline">
-          View all
-        </button>
+        <div className="mt-3">
+          <CtaButton type="button" className="min-h-[44px]" onClick={onViewAll}>
+            View all
+          </CtaButton>
+        </div>
       </div>
     </section>
   );

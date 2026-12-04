@@ -119,14 +119,11 @@ export default function SubmitPaymentForm({ bill, onBusyChange, onRefresh }: Sub
             <li key={p.id} className="w-24">
               {/* eslint-disable-next-line @next/next/no-img-element -- a local preview of a file not yet uploaded */}
               <img src={p.preview} alt={`Screenshot ${i + 1}`} className="h-32 w-24 rounded-xl border border-white/10 object-cover" />
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => remove(p.id)}
-                className="min-h-[44px] w-full text-xs text-red-300 underline-offset-2 hover:underline disabled:opacity-40"
-              >
-                Remove
-              </button>
+              <div className="flex justify-center">
+                <CtaButton type="button" variant="danger" className="min-h-[44px]" disabled={busy} onClick={() => remove(p.id)}>
+                  Remove
+                </CtaButton>
+              </div>
             </li>
           ))}
         </ul>

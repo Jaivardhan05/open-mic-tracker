@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import CtaButton from "@/components/CtaButton";
+
 // Copies a short piece of text (the payee UPI ID). Falls back to selecting nothing and says so,
 // rather than failing silently, when the clipboard is not available.
 export default function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
@@ -18,13 +20,14 @@ export default function CopyButton({ text, label = "Copy" }: { text: string; lab
   }
 
   return (
-    <button
+    <CtaButton
       type="button"
       onClick={handleCopy}
       aria-label={`${label} ${text}`}
-      className="min-h-[44px] rounded-lg border border-white/15 px-3 text-xs font-semibold text-[#38bdf8] transition-colors hover:border-[#38bdf8]/60"
+      variant={state === "copied" ? "free" : state === "failed" ? "danger" : "default"}
+      className="min-h-[44px]"
     >
       {state === "copied" ? "Copied" : state === "failed" ? "Couldn't copy" : label}
-    </button>
+    </CtaButton>
   );
 }
