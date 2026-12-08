@@ -13,6 +13,8 @@ import CtaButton from '../../../src/components/CtaButton';
 import { useAuth } from '../../../src/context/AuthContext';
 import { SpotlightCard } from '../../../src/components/venues/SpotlightCard';
 import { VenueSocialLinks } from '../../../src/components/venues/VenueSocialLinks';
+import { DuesNotice } from '../../../src/components/venues/DuesNotice';
+import { useMyDuesStatus } from '../../../src/hooks/useDues';
 import { useMySpotRequests } from '../../../src/hooks/useMySpotRequests';
 import { describeCutoff, shortCutoff } from '../../../src/lib/cancelWindow';
 import { formatDateOrdinal } from '../../../src/lib/formatDate';
@@ -52,6 +54,8 @@ export default function VenueDetailPage() {
   const { spotRequests, applyToSpot } = useMySpotRequests();
   const [applyingSpotId, setApplyingSpotId] = useState<string | null>(null);
   const [applyError, setApplyError] = useState('');
+  const { status: dues, reload: reloadDues } = useMyDuesStatus(user?.role === 'comedian' ? id : null);
+  const blocked = dues?.blocked === true;
 
   useEffect(() => {
     if (!isAuthLoading && !user) {
@@ -99,6 +103,8 @@ export default function VenueDetailPage() {
     const result = await applyToSpot(spotId);
     if (!result.success) {
       setApplyError(result.error ?? 'Failed to apply to spot');
+      // The refusal may be a bill that became overdue since the page was opened.
+      void reloadDues();
     }
     setApplyingSpotId(null);
   }
@@ -170,6 +176,7 @@ export default function VenueDetailPage() {
               </SpotlightCard>
 
               <h2 className="text-lg font-bold text-white mb-4">Open Spots</h2>
+              {dues?.blocked ? <DuesNotice status={dues} /> : null}
               {applyError ? <p className="mb-4 text-sm text-red-400">{applyError}</p> : null}
 
               {spots.length > 0 && typeof venue.cancel_cutoff_hours === 'number' ? (
@@ -221,10 +228,10 @@ export default function VenueDetailPage() {
                           ) : (
                             <CtaButton
                               type="button"
-                              disabled={applyingSpotId === spot.id || spot.available_spots <= 0}
+                              disabled={blocked || applyingSpotId === spot.id || spot.available_spots <= 0}
                               onClick={() => handleApply(spot.id)}
                             >
-                              {applyingSpotId === spot.id ? 'Applying…' : 'Apply'}
+                              {blocked ? 'Blocked' : applyingSpotId === spot.id ? 'Applying…' : 'Apply'}
                             </CtaButton>
                           )}
                         </div>

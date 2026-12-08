@@ -1106,3 +1106,35 @@ export interface AdminBillingVenues {
   billing_start_date: string | null;
   venues: AdminBillingVenue[];
 }
+
+// Dues block (Step 9).
+export interface DuesPerson {
+  comedian_id: string;
+  comedian_name: string;
+  /** Their own overdue bills at this venue (0 for a person listed only for an exception). */
+  bills: number;
+  amount_due_paise: number;
+  exception: { reason: string; expires_at: string | null; by_admin: boolean } | null;
+}
+
+export interface DuesOverview {
+  /** Billing is on globally and for the venue; the block does nothing otherwise. */
+  billing_on: boolean;
+  owner_choice: DuesPolicy | null;
+  /** Set = the admin has fixed the switch and the owner cannot change it. */
+  admin_override: DuesPolicy | null;
+  block_on: boolean;
+  /** People with overdue bills and no exception. */
+  would_block: number;
+  people: DuesPerson[];
+}
+
+export type ComedianDuesStatus =
+  | { blocked: false }
+  | {
+      blocked: true;
+      /** The overdue bills belong to another account with the same email; none are described. */
+      linked_only: boolean;
+      amount_due_paise: number;
+      bills: { bill_id: string; bill_number: string; amount_paise: number; due_at: string }[];
+    };

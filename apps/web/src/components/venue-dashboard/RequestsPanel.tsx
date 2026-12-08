@@ -5,6 +5,8 @@ import { useState } from "react";
 import { useSpotRequests, type SpotRequestRow } from "@/hooks/useSpotRequests";
 import { IconClose } from "@/components/icons/NavIcons";
 import CtaButton from "@/components/CtaButton";
+import ExceptionForm from "@/components/payments/ExceptionForm";
+import { OWNER_DUES, sendDues } from "@/hooks/useDues";
 import SwapConfirmDialog from "./SwapConfirmDialog";
 import { formatDateTimeOrdinal, formatSpotDate, formatTime12h } from "@/lib/formatDate";
 import { safeHttpUrl, safeMailto } from "@/lib/safeLinks";
@@ -185,13 +187,22 @@ export default function RequestsPanel({
   const [pendingActionId, setPendingActionId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [swapTarget, setSwapTarget] = useState<{ request: SpotRequestRow; message: string } | null>(null);
+  // An accept refused for an overdue bill: offer the exception right here.
+  const [dues, setDues] = useState<{ comedianId: string; name: string; asking: boolean } | null>(null);
+  const [notice, setNotice] = useState("");
 
   async function handleAccept(requestId: string, message: string, swapFromRequestId?: string) {
     setPendingActionId(requestId);
     setError("");
+    setNotice("");
+    setDues(null);
     const result = await acceptRequest(requestId, message || undefined, swapFromRequestId);
     if (!result.success) {
       setError(result.error ?? "Failed to accept request");
+      const request = [...requests.pending, ...requests.waitlisted].find((r) => r.id === requestId);
+      if (result.code === "dues_blocked" && request) {
+        setDues({ comedianId: request.comedian_id, name: request.comedian_name ?? "this comedian", asking: false });
+      }
     }
     setPendingActionId(null);
     onChanged?.();
@@ -261,6 +272,24 @@ export default function RequestsPanel({
         </div>
 
         {error ? <p className="mt-2 text-sm text-red-400">{error}</p> : null}
+        {notice ? <p className="mt-2 text-sm text-emerald-300">{notice}</p> : null}
+        {dues ? (
+          dues.asking ? (
+            <ExceptionForm
+              onSubmit={(body) => sendDues(`${OWNER_DUES}/exceptions`, "POST", { ...body, comedian_id: dues.comedianId })}
+              onDone={() => {
+                setNotice(`${dues.name} can book here now. Press Accept again.`);
+                setError("");
+                setDues(null);
+              }}
+              onCancel={() => setDues({ ...dues, asking: false })}
+            />
+          ) : (
+            <CtaButton type="button" className="min-h-[44px]" onClick={() => setDues({ ...dues, asking: true })}>
+              Allow {dues.name} to book
+            </CtaButton>
+          )
+        ) : null}
 
         {isLoading ? (
           <p className="mt-4 text-sm text-zinc-500">Loading…</p>

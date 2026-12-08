@@ -4,7 +4,9 @@ import { useState } from "react";
 
 import type { OwnerBatchView } from "@repo/types";
 
+import DuesManager from "@/components/payments/DuesManager";
 import { useToast } from "@/context/ToastContext";
+import { OWNER_DUES } from "@/hooks/useDues";
 import { useOwnerBilling } from "@/hooks/useOwnerBilling";
 
 import BatchReviewList from "./BatchReviewList";
@@ -92,6 +94,15 @@ export default function BillingSection() {
                 )}
               </>
             )}
+
+            {active ? (
+              <div className="border-t border-white/10 pt-5">
+                <p className="font-[family-name:var(--font-bebas)] text-sm uppercase tracking-[0.12em] text-zinc-500">Overdue bills</p>
+                <div className="mt-3">
+                  <DuesManager base={OWNER_DUES} />
+                </div>
+              </div>
+            ) : null}
 
             <div className="border-t border-white/10 pt-5">
               <p className="font-[family-name:var(--font-bebas)] text-sm uppercase tracking-[0.12em] text-zinc-500">Payment settings</p>

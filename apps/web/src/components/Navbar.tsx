@@ -15,8 +15,9 @@ const links = [
   { label: 'Contact', href: '/support#contact', icon: IconMail },
 ];
 
-// Comedians and venue owners. Placed after Venues.
+// Placed after Venues. Admins get the same label, pointing at the admin page.
 const paymentsLink = { label: 'Payments', href: '/payments', icon: IconPayments };
+const adminPaymentsLink = { ...paymentsLink, href: '/admin/payments' };
 
 const profileSubLinks = [
   { label: 'My Profile', href: '/profile' },
@@ -34,7 +35,9 @@ export default function Navbar() {
   const pathname = usePathname();
   const isAdmin = user?.role === 'admin';
   const onAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
-  const onProfileRoute = pathname === '/profile' || pathname.startsWith('/profile/') || (isAdmin && onAdminRoute);
+  // /admin/payments has its own link, so it does not also light up Admin or Profile.
+  const onAdminOtherRoute = onAdminRoute && !pathname.startsWith(adminPaymentsLink.href);
+  const onProfileRoute = pathname === '/profile' || pathname.startsWith('/profile/') || (isAdmin && onAdminOtherRoute);
   const [profileOpen, setProfileOpen] = useState(onProfileRoute);
   const visibleProfileSubLinks = isAdmin ? [...profileSubLinks, adminSubLink] : profileSubLinks;
 
@@ -47,7 +50,8 @@ export default function Navbar() {
 
   const hasPayments = user?.role === 'comedian' || user?.role === 'venue_producer';
   const { dot: paymentsDot } = useBillingStatus(user?.role, pathname);
-  const visibleLinks = hasPayments ? [links[0]!, links[1]!, paymentsLink, ...links.slice(2)] : links;
+  const roleLink = isAdmin ? adminPaymentsLink : hasPayments ? paymentsLink : null;
+  const visibleLinks = roleLink ? [links[0]!, links[1]!, roleLink, ...links.slice(2)] : links;
 
   function isActive(link: (typeof links)[number]) {
     if (link.label === 'Contact') return false;
@@ -86,7 +90,7 @@ export default function Navbar() {
             <a
               href={adminSubLink.href}
               className={`text-sm motion-safe:transition-all motion-safe:duration-100 relative after:absolute after:bottom-[-2px] after:left-0 after:h-px after:bg-[#38bdf8] motion-safe:after:transition-all motion-safe:after:duration-150 hover:after:w-full ${
-                onAdminRoute ? 'text-white after:w-full' : 'text-zinc-400 hover:text-white after:w-0'
+                onAdminOtherRoute ? 'text-white after:w-full' : 'text-zinc-400 hover:text-white after:w-0'
               }`}
             >
               Admin

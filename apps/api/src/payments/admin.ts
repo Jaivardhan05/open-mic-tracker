@@ -2,6 +2,7 @@ import type { Express, Request, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { BillingLimits } from './rateLimits.js';
 import { SIGNED_URL_SECONDS, type ProofStorage } from './proofStorage.js';
+import { confirmedSwitchOn, duesOverview, grantException, revokeException } from './dues.js';
 import { chainBills, chainThread, originalNumbers, revisionChanges } from './billReads.js';
 import type {
   AdminBillDetail,
@@ -422,5 +423,62 @@ export function registerAdminBillingRoutes(app: Express, deps: AdminDeps): void 
     const { enabled } = (req.body ?? {}) as Record<string, unknown>;
     if (typeof enabled !== 'boolean') return refuse(res, 400, 'bad_value');
     await run(res, 'billing_set_venue_enabled', { p_venue_id: id, p_admin_id: req.userId, p_enabled: enabled });
+  });
+
+  // ---- venues: the dues block --------------------------------------------------------------
+
+  app.get(`${base}/venues/:id/dues`, limit, async (req: AuthedRequest, res: Response) => {
+    const id = pathId(req, res);
+    if (!id) return;
+    const overview = await duesOverview(res, supabaseAdmin, id, req.userId as string);
+    if (overview) res.status(200).json(overview);
+  });
+
+  // `override` true or false fixes the switch for the owner; null hands it back.
+  app.patch(`${base}/venues/:id/dues`, limit, async (req: AuthedRequest, res: Response) => {
+    const id = pathId(req, res);
+    if (!id) return;
+    const { override, confirmed } = (req.body ?? {}) as Record<string, unknown>;
+    if (override !== null && typeof override !== 'boolean') return refuse(res, 400, 'bad_value');
+    if (override === true) {
+      const overview = await duesOverview(res, supabaseAdmin, id, req.userId as string);
+      if (!overview || !confirmedSwitchOn(res, overview, confirmed)) return;
+    }
+    await run(res, 'billing_admin_set_dues_override', {
+      p_venue_id: id,
+      p_admin_id: req.userId,
+      p_policy: override === null ? null : override ? 'strict' : 'lenient',
+    });
+  });
+
+  // The comedian is named by id (from the list) or by email: an account blocked only through a
+  // matching email appears in no list, so support has just its address to go on.
+  app.post(`${base}/venues/:id/dues/exceptions`, limit, async (req: AuthedRequest, res: Response) => {
+    const id = pathId(req, res);
+    if (!id) return;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    let comedianId = typeof body.comedian_id === 'string' && UUID_RE.test(body.comedian_id) ? body.comedian_id : null;
+    if (!comedianId && typeof body.comedian_email === 'string' && body.comedian_email.length <= 320) {
+      const typedEmail = body.comedian_email.trim();
+      // Exact address, any letter case. The query escapes the LIKE characters, and the result is
+      // compared again because the API layer also reads "*" as a wildcard.
+      const { data, error } = await supabaseAdmin
+        .from('users')
+        .select('id, email')
+        .ilike('email', typedEmail.replace(/[\\%_]/g, '\\$&'))
+        .eq('role', 'comedian')
+        .limit(10);
+      if (error) return fail500(res, 'comedian lookup', error);
+      const exact = (data ?? []).filter((u) => String(u.email).toLowerCase() === typedEmail.toLowerCase());
+      comedianId = exact.length === 1 ? (exact[0]!.id as string) : null;
+    }
+    if (!comedianId) return refuse(res, 404, 'not_found');
+    await grantException(res, supabaseAdmin, id, comedianId, req.userId as string, body);
+  });
+
+  app.post(`${base}/venues/:id/dues/exceptions/:comedianId/remove`, limit, async (req: AuthedRequest, res: Response) => {
+    const id = pathId(req, res);
+    if (!id) return;
+    await revokeException(res, supabaseAdmin, id, String(req.params.comedianId), req.userId as string);
   });
 }

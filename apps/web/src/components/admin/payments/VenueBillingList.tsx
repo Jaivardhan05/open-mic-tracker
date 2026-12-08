@@ -6,8 +6,10 @@ import type { AdminBillingVenue, AdminBillingVenues } from "@repo/types";
 
 import CtaButton from "@/components/CtaButton";
 import ModalShell from "@/components/ModalShell";
+import DuesManager from "@/components/payments/DuesManager";
 import StatusBadge from "@/components/payments/StatusBadge";
 import { formatDay, formatRupees } from "@/components/venue-dashboard/billing/format";
+import { adminDues } from "@/hooks/useDues";
 import { remindOwner, setVenueBilling, unlockSpots, type AdminActionResult } from "@/hooks/useAdminPayments";
 
 import { instant } from "./format";
@@ -32,6 +34,7 @@ interface VenueBillingListProps {
 
 export default function VenueBillingList({ data, onChanged }: VenueBillingListProps) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [duesVenue, setDuesVenue] = useState<AdminBillingVenue | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -105,6 +108,11 @@ export default function VenueBillingList({ data, onChanged }: VenueBillingListPr
                   Unlock older spots
                 </CtaButton>
               ) : null}
+              {v.enabled ? (
+                <CtaButton type="button" className="min-h-[44px]" onClick={() => setDuesVenue(v)}>
+                  Dues block
+                </CtaButton>
+              ) : null}
             </div>
             {errors[v.venue_id] ? (
               <p role="alert" className="text-sm text-red-400">
@@ -114,6 +122,14 @@ export default function VenueBillingList({ data, onChanged }: VenueBillingListPr
           </li>
         ))}
       </ul>
+
+      {duesVenue ? (
+        <ModalShell title="Dues block" subtitle={duesVenue.name} onClose={() => setDuesVenue(null)}>
+          <div className="mt-4">
+            <DuesManager base={adminDues(duesVenue.venue_id)} admin />
+          </div>
+        </ModalShell>
+      ) : null}
 
       {dialog ? (
         <VenueDialog
