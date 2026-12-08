@@ -13,6 +13,8 @@ import { registerOwnerBillingRoutes } from './payments/owner.js';
 import { registerOwnerDecisionRoutes } from './payments/decisions.js';
 import { registerComedianBillingRoutes } from './payments/me.js';
 import { registerPaymentSubmissionRoutes } from './payments/upload.js';
+import { registerBillReviewRoutes } from './payments/review.js';
+import { registerAdminBillingRoutes } from './payments/admin.js';
 import { createProofStorage } from './payments/proofStorage.js';
 import { createBillingLimits } from './payments/rateLimits.js';
 
@@ -2018,12 +2020,18 @@ registerOwnerBillingRoutes(app, { requireUser, requireRole, supabaseAdmin, limit
 registerOwnerDecisionRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
 // Comedian billing routes (Step 4): /api/me/bills, /api/me/billing-status, /api/me/notifications
 registerComedianBillingRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
+
+// Review requests, replies, revisions and clearing a bill.
+registerBillReviewRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
+// Admin payment routes (/api/admin/payments/*): below the /api/admin guard above, which authorises them.
+const proofStorage = createProofStorage(supabaseAdmin);
+registerAdminBillingRoutes(app, { supabaseAdmin, storage: proofStorage, limits: billingLimits });
 // Payment submission (Step 5): POST /api/me/bills/:id/submit and GET /api/billing/files/:fileId/url
 registerPaymentSubmissionRoutes(app, {
   requireUser,
   requireRole,
   supabaseAdmin,
-  storage: createProofStorage(supabaseAdmin),
+  storage: proofStorage,
   limits: billingLimits,
 });
 

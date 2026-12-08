@@ -54,7 +54,14 @@ function Proof({ fileId, number }: { fileId: string; number: number }) {
   );
 }
 
-export default function SubmissionHistory({ submissions }: { submissions: ComedianSubmissionView[] }) {
+interface SubmissionHistoryProps {
+  submissions: ComedianSubmissionView[];
+  showRevision?: boolean;
+  /** A payment the venue never decided before the admin closed the bill. */
+  closedByAdmin?: boolean;
+}
+
+export default function SubmissionHistory({ submissions, showRevision = false, closedByAdmin = false }: SubmissionHistoryProps) {
   if (submissions.length === 0) return null;
   return (
     <div className="mt-5">
@@ -64,9 +71,9 @@ export default function SubmissionHistory({ submissions }: { submissions: Comedi
           <li key={s.id} className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm text-zinc-300">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
-                Attempt {s.attempt_no}, {formatDue(s.submitted_at)}
+                {showRevision ? `Revision ${s.revision}, attempt` : "Attempt"} {s.attempt_no}, {formatDue(s.submitted_at)}
               </span>
-              <StatusBadge text={STATUS[s.status].text} tone={STATUS[s.status].tone} />
+              <StatusBadge text={closedByAdmin && s.status === "pending" ? "Not decided" : STATUS[s.status].text} tone={STATUS[s.status].tone} />
             </div>
             <p className="mt-1 text-xs text-zinc-400">{s.utr ? `UTR ${s.utr}` : "No UTR given"}</p>
             {s.status === "rejected" && s.decision_reason ? <p className="mt-1 text-xs text-red-300">Venue&apos;s reason: {s.decision_reason}</p> : null}

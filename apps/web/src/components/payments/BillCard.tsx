@@ -37,7 +37,8 @@ export default function BillCard({ bill, onOpen }: BillCardProps) {
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {badge ? <StatusBadge text={badge.text} tone={badge.tone} /> : null}
         <StatusBadge text={statusLabel(bill)} tone={settled ? "green" : bill.status === "rejected" ? "red" : "neutral"} />
-        {bill.with_admin ? <StatusBadge text="With the admin" tone="amber" /> : null}
+        {bill.escalated ? <StatusBadge text="With the admin" tone="amber" /> : null}
+        {bill.lines.some((l) => l.warning) ? <StatusBadge text="A show changed" tone="amber" /> : null}
       </div>
 
       <p className="mt-2 text-xs text-zinc-400">

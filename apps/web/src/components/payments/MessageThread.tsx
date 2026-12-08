@@ -14,10 +14,17 @@ const OWNER_KIND_LABEL: Record<ComedianBillMessageView["kind"], string> = {
   revision_note: "Your note on the new bill",
 };
 
+const ADMIN_KIND_LABEL: Record<ComedianBillMessageView["kind"], string> = {
+  review_request: "The comedian asked for a review",
+  owner_reply: "Venue replied",
+  reject_reason: "Venue rejected the payment",
+  revision_note: "Venue's note on the new bill",
+};
+
 // Read-only for now. Message text is ALWAYS rendered as a plain React text node: never as HTML
 // or markdown (loophole R22), so markup typed by anyone shows up as inert characters.
-export default function MessageThread({ messages, viewer = "comedian" }: { messages: ComedianBillMessageView[]; viewer?: "comedian" | "owner" }) {
-  const labels = viewer === "owner" ? OWNER_KIND_LABEL : KIND_LABEL;
+export default function MessageThread({ messages, viewer = "comedian" }: { messages: ComedianBillMessageView[]; viewer?: "comedian" | "owner" | "admin" }) {
+  const labels = viewer === "owner" ? OWNER_KIND_LABEL : viewer === "admin" ? ADMIN_KIND_LABEL : KIND_LABEL;
   if (messages.length === 0) {
     return <p className="text-sm text-zinc-500">No messages on this bill.</p>;
   }

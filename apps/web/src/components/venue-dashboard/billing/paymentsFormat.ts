@@ -24,6 +24,7 @@ const STATUS: Partial<Record<OwnerBillView["status"], { text: string; tone: Badg
 export function ownerBadges(bill: OwnerBillView): { text: string; tone: BadgeTone }[] {
   const out = [STATUS[bill.status] ?? { text: bill.status, tone: "neutral" as BadgeTone }];
   if (bill.overdue) out.push({ text: "Overdue", tone: "red" });
-  if (bill.with_admin) out.push({ text: "With the admin", tone: "amber" });
+  if (bill.escalated) out.push({ text: "With the admin", tone: "amber" });
+  if (bill.lines.some((l) => l.warning)) out.push({ text: "A show changed", tone: "amber" });
   return out;
 }

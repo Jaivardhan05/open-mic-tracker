@@ -130,16 +130,11 @@ export default function ComedianBillModal({ bill, onCancelLine, onRestoreLine, o
                 {lineTitle(l)}
                 {l.flagged ? <span className="block text-xs text-amber-300">Changed since it was made</span> : null}
               </span>
-              <span className="flex shrink-0 items-center gap-3">
+              <span className="flex shrink-0 flex-col items-end">
                 <span className="font-bold text-white">{l.amount_paise === 0 ? "Free" : formatRupees(l.amount_paise)}</span>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => startCancel(l)}
-                  className="min-h-[44px] text-sm text-red-300 underline-offset-2 hover:underline"
-                >
+                <CtaButton type="button" variant="danger" className="min-h-[44px]" disabled={busy} onClick={() => startCancel(l)}>
                   Cancel this fee
-                </button>
+                </CtaButton>
               </span>
             </li>
           ))}
@@ -156,14 +151,9 @@ export default function ComedianBillModal({ bill, onCancelLine, onRestoreLine, o
                     {lineTitle(l)}
                     <span className="block text-xs text-zinc-500">{removedLabel(l)}</span>
                   </span>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleRestore(l)}
-                    className="min-h-[44px] shrink-0 text-sm text-[#38bdf8] underline-offset-2 hover:underline"
-                  >
+                  <CtaButton type="button" className="min-h-[44px] shrink-0" disabled={busy} onClick={() => void handleRestore(l)}>
                     Restore fee
-                  </button>
+                  </CtaButton>
                 </li>
               ))}
             </ul>

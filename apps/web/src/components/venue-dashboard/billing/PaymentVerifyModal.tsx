@@ -6,14 +6,18 @@ import type { OwnerBillDetail, OwnerSubmissionView, PaymentFileDupFlag } from "@
 
 import CtaButton from "@/components/CtaButton";
 import ModalShell from "@/components/ModalShell";
+import BillLines, { lineTitle } from "@/components/payments/BillLines";
 import CopyButton from "@/components/payments/CopyButton";
 import MessageThread from "@/components/payments/MessageThread";
+import RevisionChanges from "@/components/payments/RevisionChanges";
 import StatusBadge from "@/components/payments/StatusBadge";
 import { formatDue } from "@/components/payments/format";
+import { replyToReview } from "@/hooks/billActions";
 import { acceptPayment, rejectPayment, type DecisionResult } from "@/hooks/useOwnerPayments";
 
+import { CloseBillDialog, EditBillDialog, editOptions } from "./BillActionDialogs";
 import ProofViewer from "./ProofViewer";
-import { SPOT_TYPE_LABELS, formatDay, formatRupees, formatTime } from "./format";
+import { CANCEL_CATEGORY_LABELS, formatRupees } from "./format";
 import { ownerBadges, parseRupees } from "./paymentsFormat";
 
 const LABEL = "font-[family-name:var(--font-bebas)] text-xs uppercase tracking-[0.12em] text-zinc-500";
@@ -38,21 +42,46 @@ interface PaymentVerifyModalProps {
   detail: OwnerBillDetail;
   /** Re-reads this bill and the list. */
   onRefresh: () => void;
-  /** A decision went through; the message is for a toast. */
+  /** A decision or a clear went through and the pop-up should close; the message is for a toast. */
   onDecided: (message: string) => void;
+  /** A reply or revision went through: toast it and keep showing the bill. */
+  onUpdated: (message: string) => void;
   onClose: () => void;
 }
 
 // One sent bill as its owner sees it. While a payment is waiting, this is where it is checked and
-// accepted or rejected. Render this OUTSIDE any glass panel.
-export default function PaymentVerifyModal({ detail, onRefresh, onDecided, onClose }: PaymentVerifyModalProps) {
+// accepted or rejected; otherwise the owner can reply, revise or clear it. Render this OUTSIDE any
+// glass panel.
+export default function PaymentVerifyModal({ detail, onRefresh, onDecided, onUpdated, onClose }: PaymentVerifyModalProps) {
   const { bill, submissions, thread } = detail;
   const waiting = bill.status === "submitted" ? (submissions.find((s) => s.status === "pending") ?? null) : null;
   const earlier = submissions.filter((s) => s.id !== waiting?.id);
   const [busy, setBusy] = useState(false);
+  const [dialog, setDialog] = useState<"edit" | "close" | null>(null);
+  const [notice, setNotice] = useState("");
+  const changeable = bill.status === "sent" || bill.status === "rejected" || bill.status === "review_requested";
+  const options = editOptions(detail);
+  const canEdit = options.remove || options.add;
+  const subtitle =
+    bill.revision > 1 ? `${bill.bill_number} · Revision ${bill.revision} of ${bill.original_bill_number ?? bill.bill_number}` : bill.bill_number;
+
+  function open(next: typeof dialog) {
+    setNotice("");
+    setDialog(next);
+  }
+  const dialogProps = {
+    detail,
+    onClose: () => setDialog(null),
+    onStale: (message: string) => {
+      setDialog(null);
+      setNotice(message);
+      onRefresh();
+    },
+  };
 
   return (
-    <ModalShell title={bill.comedian_name} subtitle={bill.bill_number} onClose={onClose} dismissible={!busy} maxWidthClass="max-w-xl">
+    <>
+    <ModalShell title={bill.comedian_name} subtitle={subtitle} onClose={onClose} dismissible={!busy && !dialog} maxWidthClass="max-w-xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="font-[family-name:var(--font-bebas)] text-3xl tracking-[0.04em] text-white">{formatRupees(bill.amount_due_paise)}</p>
         <div className="flex flex-wrap gap-2">
@@ -65,23 +94,48 @@ export default function PaymentVerifyModal({ detail, onRefresh, onDecided, onClo
         {bill.utr_required ? "Sent with the rule: UTR required by you." : "Sent with the rule: UTR optional."}
         {bill.reject_count > 0 ? ` Rejected ${bill.reject_count} time${bill.reject_count === 1 ? "" : "s"} before.` : ""}
       </p>
+      {bill.close_reason ? (
+        <p className="mt-3 whitespace-pre-wrap break-words rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm text-zinc-300">
+          Admin&apos;s reason: {bill.close_reason}
+        </p>
+      ) : null}
+      {bill.clear_reason ? (
+        <p className="mt-3 whitespace-pre-wrap break-words rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm text-zinc-300">
+          Your reason: {bill.clear_reason}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="alert" className="mt-3 text-sm text-red-400">
+          {notice}
+        </p>
+      ) : null}
       {bill.needs_review ? (
-        <p className={`mt-3 ${WARNING}`}>A show or spot on this bill changed after it was made. Check the spots below before you decide.</p>
+        <p className={`mt-3 ${WARNING}`}>A show or spot on this bill changed after it was made. Check the spots below.</p>
       ) : null}
 
       <div className="mt-5">
         <p className={LABEL}>Spots</p>
-        <ul className="mt-2 grid gap-2">
-          {bill.lines.map((l) => (
-            <li key={l.id} className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm text-zinc-200">
-              <span>
-                {SPOT_TYPE_LABELS[l.spot_type] ?? l.label}, {formatDay(l.show_date)}, {formatTime(l.start_time)} to {formatTime(l.end_time)}
-              </span>
-              <span className="shrink-0 font-bold text-white">{l.amount_paise === 0 ? "Free" : formatRupees(l.amount_paise)}</span>
-            </li>
-          ))}
-        </ul>
+        <BillLines lines={bill.lines} />
       </div>
+
+      {detail.removed_fees.length > 0 ? (
+        <div className="mt-5">
+          <p className={LABEL}>Fees you removed</p>
+          <ul className="mt-2 grid gap-2">
+            {detail.removed_fees.map((f) => (
+              <li key={f.id} className="break-words rounded-xl border border-white/10 p-3 text-sm text-zinc-400">
+                {lineTitle(f)} ({formatRupees(f.amount_paise)})
+                <span className="block text-xs text-zinc-500">
+                  {CANCEL_CATEGORY_LABELS[f.category]}
+                  {f.note && f.note !== f.category.replace(/_/g, " ") ? `: ${f.note}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <RevisionChanges changes={detail.changes} />
 
       {waiting ? (
         // Keyed by submission, so a newer one starts with an empty form.
@@ -104,7 +158,7 @@ export default function PaymentVerifyModal({ detail, onRefresh, onDecided, onClo
           <p className={LABEL}>{waiting ? "Earlier attempts" : "Payment attempts"}</p>
           <ul className="mt-2 grid gap-2">
             {earlier.map((s) => (
-              <Attempt key={s.id} submission={s} />
+              <Attempt key={s.id} submission={s} showRevision={bill.revision > 1} closedByAdmin={bill.status === "closed_by_admin"} />
             ))}
           </ul>
         </div>
@@ -117,12 +171,87 @@ export default function PaymentVerifyModal({ detail, onRefresh, onDecided, onClo
         </div>
       </div>
 
+      {bill.status === "review_requested" ? (
+        <Reply key={bill.id} bill={bill} canEdit={canEdit} busy={busy} onBusyChange={setBusy} onRefresh={onRefresh} onUpdated={onUpdated} />
+      ) : null}
+
+      {changeable ? (
+        <div className="mt-5 flex flex-wrap gap-x-6">
+          {canEdit ? (
+            <CtaButton type="button" className="min-h-[44px]" disabled={busy} onClick={() => open("edit")}>
+              Edit and resend bill
+            </CtaButton>
+          ) : null}
+          <CtaButton type="button" className="min-h-[44px]" disabled={busy} onClick={() => open("close")}>
+            Close this bill
+          </CtaButton>
+        </div>
+      ) : null}
+
       <div className="mt-5">
         <CtaButton type="button" onClick={onClose} disabled={busy}>
-          Close
+          Go back
         </CtaButton>
       </div>
     </ModalShell>
+
+    {dialog === "edit" ? (
+      <EditBillDialog
+        {...dialogProps}
+        onDone={(message) => {
+          setDialog(null);
+          onUpdated(message);
+        }}
+      />
+    ) : null}
+    {dialog === "close" ? <CloseBillDialog {...dialogProps} onDone={onDecided} /> : null}
+    </>
+  );
+}
+
+interface ReplyProps {
+  bill: OwnerBillDetail["bill"];
+  canEdit: boolean;
+  busy: boolean;
+  onBusyChange: (busy: boolean) => void;
+  onRefresh: () => void;
+  onUpdated: (message: string) => void;
+}
+
+function Reply({ bill, canEdit, busy, onBusyChange, onRefresh, onUpdated }: ReplyProps) {
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  async function send() {
+    setError("");
+    onBusyChange(true);
+    const r = await replyToReview(bill, message.trim());
+    onBusyChange(false);
+    if (r.success) return onUpdated(`Reply sent to ${bill.comedian_name}.`);
+    setError(r.error);
+    if (r.stale) onRefresh();
+  }
+
+  return (
+    <div className="mt-5 rounded-xl border border-amber-400/40 p-4">
+      <label className="block text-sm text-zinc-200">
+        {bill.comedian_name} asked you to check this bill. Their message is under Messages above. Your reply:
+        <textarea className={`${INPUT} min-h-[96px] py-2`} maxLength={1000} value={message} disabled={busy} onChange={(e) => setMessage(e.target.value)} />
+      </label>
+      <p className="mt-1 text-xs text-zinc-500">
+        At least 5 characters. Replying keeps the amount and gives them at least 3 days to pay. {canEdit ? "To change the fees, use Edit and resend bill below." : "If nothing should be paid, use Close this bill below."}
+      </p>
+      <div className="mt-3">
+        <CtaButton type="button" disabled={busy || message.trim().length < 5} onClick={() => void send()}>
+          {busy ? "Sending…" : "Send reply"}
+        </CtaButton>
+      </div>
+      {error ? (
+        <p role="alert" className="mt-2 text-sm text-red-400">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -276,15 +405,15 @@ function Decision({ submission, billId, revision, amountPaise, comedian, busy, o
 
 const ATTEMPT_TEXT = { pending: "Waiting", accepted: "Accepted", rejected: "Rejected" } as const;
 
-function Attempt({ submission: s }: { submission: OwnerSubmissionView }) {
+function Attempt({ submission: s, showRevision, closedByAdmin }: { submission: OwnerSubmissionView; showRevision: boolean; closedByAdmin: boolean }) {
   const [show, setShow] = useState(false);
   return (
     <li className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm text-zinc-300">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span>
-          Attempt {s.attempt_no}, {submittedAt(s.submitted_at)}
+          {showRevision ? `Revision ${s.revision}, attempt` : "Attempt"} {s.attempt_no}, {submittedAt(s.submitted_at)}
         </span>
-        <StatusBadge text={ATTEMPT_TEXT[s.status]} tone={s.status === "accepted" ? "green" : s.status === "rejected" ? "red" : "amber"} />
+        <StatusBadge text={closedByAdmin && s.status === "pending" ? "Not decided" : ATTEMPT_TEXT[s.status]} tone={s.status === "accepted" ? "green" : s.status === "rejected" ? "red" : "amber"} />
       </div>
       <p className="mt-1 text-xs text-zinc-400">{s.utr ? `UTR given: ${s.utr}` : "No UTR given"}</p>
       {s.status === "accepted" && s.amount_received_paise !== null ? (

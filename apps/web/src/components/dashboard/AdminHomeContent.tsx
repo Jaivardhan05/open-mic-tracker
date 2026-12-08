@@ -79,9 +79,12 @@ export default function AdminHomeContent() {
           </Link>
         </div>
 
-        <div className="mt-4 flex justify-center">
+        <div className="mt-4 flex flex-wrap justify-center gap-6">
           <CtaButton type="button" className="min-h-[44px]" onClick={() => router.push("/admin/venues")}>
             Manage venues
+          </CtaButton>
+          <CtaButton type="button" className="min-h-[44px]" onClick={() => router.push("/admin/payments")}>
+            Payments
           </CtaButton>
         </div>
       </section>

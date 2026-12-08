@@ -62,5 +62,5 @@ export function formatDue(iso: string | null): string {
 }
 
 export function revisionLabel(bill: ComedianBillView): string | null {
-  return bill.revision > 1 ? `Revision ${bill.revision} of ${bill.bill_number}` : null;
+  return bill.revision > 1 ? `Revision ${bill.revision} of ${bill.original_bill_number ?? bill.bill_number}` : null;
 }

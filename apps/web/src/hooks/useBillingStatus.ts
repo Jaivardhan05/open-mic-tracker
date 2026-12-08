@@ -19,7 +19,7 @@ const ENDPOINT: Partial<Record<Role, string>> = {
 /**
  * The Navbar dot, for comedians and venue owners (nobody else is asked). It is lit while there is
  * something to do (a comedian's bill is `sent` or `rejected`; an owner has a payment waiting for a
- * decision) OR a notice is unread, so it never depends on the read state alone.
+ * decision or a review request to answer) OR a notice is unread, so it never depends on the read state alone.
  */
 export function useBillingStatus(role: Role | undefined, routeKey: string) {
   const [state, setState] = useState<{ role: Role; lit: boolean } | null>(null);
@@ -31,7 +31,7 @@ export function useBillingStatus(role: Role | undefined, routeKey: string) {
       const res = await authorizedFetch(endpoint);
       if (!res.ok) return;
       const data = (await res.json()) as Partial<ComedianBillingStatus & OwnerBillingStatus>;
-      const todo = data.action_needed ?? data.waiting ?? 0;
+      const todo = data.action_needed ?? (data.waiting ?? 0) + (data.reviews ?? 0);
       setState({ role, lit: todo > 0 || (data.unread_notices ?? 0) > 0 });
     } catch {
       // A failed read leaves the previous dot state; the Navbar must never break on this.

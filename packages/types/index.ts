@@ -843,6 +843,22 @@ export interface ComedianBillLineView {
   spot_type: string;
   label: string;
   amount_paise: number;
+  /** Set on an unsettled bill when the spot or show behind the fee was cancelled or changed. */
+  warning?: BillLineWarning;
+}
+
+export type BillLineWarning = 'cancelled' | 'changed';
+
+/** What one revision of a bill removed or added back. */
+export interface BillRevisionChange {
+  revision: number;
+  previous_amount_paise: number | null;
+  amount_paise: number;
+  removed: (ComedianBillLineView & {
+    category: BillLineOwnerCancelCategory | 'source_cancelled';
+    note: string | null;
+  })[];
+  added_back: ComedianBillLineView[];
 }
 
 /** One bill as the comedian sees it. Drafts, void and superseded bills are never sent. */
@@ -858,6 +874,10 @@ export interface ComedianBillView {
   covers_to: string | null;
   /** 1 for an original bill; higher for a revision. */
   revision: number;
+  /** Number of the first bill of the chain; set on revisions only. */
+  original_bill_number?: string;
+  /** The owner's reason; set on waived and received-outside-the-app bills only. */
+  clear_reason?: string;
   payee_upi_id: string | null;
   payee_name: string | null;
   utr_required: boolean;
@@ -868,6 +888,10 @@ export interface ComedianBillView {
   due_soon: boolean;
   /** An admin is looking at this bill (escalated). */
   with_admin: boolean;
+  /** Escalated under any of the four rules (asked, rejections, waiting, pair rejections). */
+  escalated: boolean;
+  /** Set on bills closed by an admin only. */
+  close_reason?: string;
   /** `sent` or `rejected`: the comedian has something to do. */
   needs_action: boolean;
 }
@@ -890,6 +914,8 @@ export interface ComedianSubmissionView {
   submitted_at: string;
   decided_at: string | null;
   decision_reason: string | null;
+  /** Which revision of the bill it paid. */
+  revision: number;
   /** Ids for GET /api/billing/files/:fileId/url; files removed by retention are left out. */
   file_ids: string[];
 }
@@ -897,8 +923,16 @@ export interface ComedianSubmissionView {
 export interface ComedianBillDetail {
   bill: ComedianBillView;
   thread: ComedianBillMessageView[];
-  /** The comedian's own payment submissions for this bill, newest first. */
+  /** The comedian's own payment submissions for this bill and its earlier revisions, newest first. */
   submissions: ComedianSubmissionView[];
+  /** Newest revision first; empty for a bill never revised. */
+  changes: BillRevisionChange[];
+  review: {
+    rounds_used: number;
+    rounds_max: number;
+    can_request: boolean;
+    can_ask_admin: boolean;
+  };
 }
 
 export interface ComedianBillingStatus {
@@ -923,6 +957,10 @@ export interface OwnerBillView {
   covers_from: string | null;
   covers_to: string | null;
   revision: number;
+  /** Number of the first bill of the chain; set on revisions only. */
+  original_bill_number?: string;
+  /** Set on waived and received-outside-the-app bills only. */
+  clear_reason?: string;
   /** The rule the bill was sent under. */
   utr_required: boolean;
   /** Times a payment on this bill has been rejected. */
@@ -931,6 +969,10 @@ export interface OwnerBillView {
   needs_review: boolean;
   /** An admin has been asked to look at this bill. */
   with_admin: boolean;
+  /** Escalated under any of the four rules (asked, rejections, waiting, pair rejections). */
+  escalated: boolean;
+  /** Set on bills closed by an admin only. */
+  close_reason?: string;
   overdue: boolean;
   /** When the payment now waiting for a decision was submitted; null if none is waiting. */
   waiting_since: string | null;
@@ -959,13 +1001,27 @@ export interface OwnerSubmissionView {
 export interface OwnerBillDetail {
   bill: OwnerBillView;
   thread: ComedianBillMessageView[];
-  /** Newest first. */
+  /** This bill and its earlier revisions, newest first. */
   submissions: OwnerSubmissionView[];
+  /** Newest revision first; empty for a bill never revised. */
+  changes: BillRevisionChange[];
+  /** Fees the owner cancelled on this chain and has not added back. */
+  removed_fees: OwnerRemovedFee[];
+  /** Revisions still allowed. Removing only cancelled-show fees is allowed even at 0. */
+  revisions_left: number;
+}
+
+export interface OwnerRemovedFee extends ComedianBillLineView {
+  category: BillLineOwnerCancelCategory;
+  note: string | null;
+  can_add_back: boolean;
 }
 
 export interface OwnerBillingStatus {
   /** Bills with a payment waiting for the owner's decision. */
   waiting: number;
+  /** Bills where the comedian asked for a review and has no reply yet. */
+  reviews: number;
   unread_notices: number;
 }
 
@@ -973,4 +1029,80 @@ export interface OwnerDecisionResponse {
   status: BillStatus;
   /** The decision had already been made; nothing changed this time. */
   replayed: boolean;
+}
+
+// ---- admin payments (Step 8) -------------------------------------------------------------------
+
+export type AdminEscalationReason = "asked" | "rejections" | "waiting" | "pair_rejections";
+
+/** One bill in the admin's escalated or cleared list. */
+export interface AdminBillRow {
+  id: string;
+  bill_number: string;
+  original_bill_number?: string;
+  revision: number;
+  venue_name: string;
+  comedian_name: string;
+  status: BillStatus;
+  amount_due_paise: number;
+  due_at: string | null;
+  sent_at: string | null;
+  status_changed_at: string;
+  reject_count: number;
+  review_rounds: number;
+  /** Empty unless the bill is open and escalated. */
+  reasons: AdminEscalationReason[];
+  clear_reason?: string;
+  close_reason?: string;
+}
+
+export interface AdminBillDetail {
+  bill: AdminBillRow;
+  owner_name: string | null;
+  payee_upi_id: string | null;
+  lines: ComedianBillLineView[];
+  thread: ComedianBillMessageView[];
+  changes: BillRevisionChange[];
+  submissions: OwnerSubmissionView[];
+  /** The audit trail of this bill and its earlier revisions, oldest first. */
+  history: {
+    id: number;
+    created_at: string;
+    action: string;
+    actor_role: string | null;
+    actor_name: string | null;
+    reason: string | null;
+    revision: number | null;
+  }[];
+  can_close: boolean;
+  can_reopen: boolean;
+}
+
+/** One approved venue on the admin payments page. */
+export interface AdminBillingVenue {
+  venue_id: string;
+  name: string;
+  city: string | null;
+  owner_name: string | null;
+  suspended: boolean;
+  enabled: boolean;
+  payee_set: boolean;
+  /** Why nothing can be billed although the venue is switched on. */
+  blocked_reason: string | null;
+  spots: number;
+  comedians: number;
+  total_paise: number;
+  oldest_show_date: string | null;
+  days_waiting: number | null;
+  sitting: boolean;
+  unpriced_spots: number;
+  open_batch_hours: number | null;
+  unlocked_from: string | null;
+  last_reminded_at: string | null;
+}
+
+export interface AdminBillingVenues {
+  billing_enabled: boolean;
+  billing_start_date: string | null;
+  venues: AdminBillingVenue[];
 }

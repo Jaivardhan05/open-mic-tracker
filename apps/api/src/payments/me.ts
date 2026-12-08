@@ -1,13 +1,22 @@
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { BillingLimits } from './rateLimits.js';
+import {
+  UNSETTLED,
+  billingCaps,
+  chainBills,
+  chainThread,
+  escalatedAmong,
+  findPartyBill,
+  lineWarnings,
+  originalNumbers,
+  revisionChanges,
+} from './billReads.js';
 import type {
-  BillMessageAuthorRole,
-  BillMessageKind,
+  BillLineWarning,
   BillStatus,
   BillingNotification,
   ComedianBillDetail,
-  ComedianBillMessageView,
   ComedianBillView,
   ComedianBillingStatus,
   ComedianSubmissionView,
@@ -15,8 +24,9 @@ import type {
 
 // Comedian billing routes (Step 4): what I owe, why, and my notices (the notice routes also serve
 // venue owners). Every query filters by the
-// caller's own id and answers 404 for anything that is not theirs. Drafts, void and superseded
-// bills are never returned. Cancelled fees are never shown to the comedian (only active lines).
+// caller's own id and answers 404 for anything that is not theirs. Drafts and void bills are never
+// returned, and a replaced bill's id leads to its latest revision. A cancelled fee is shown only as a
+// change made by a revision, never when it was cancelled before the bill was sent.
 // Read-only except "mark notices read" (payments are submitted in upload.ts). No amounts are accepted
 // from the client. The duplicate flag, idempotency keys, storage paths and hashes are never returned.
 
@@ -50,7 +60,8 @@ const MAX_READ_IDS = 100;
 
 const BILL_COLUMNS =
   'id, bill_number, venue_name, status, amount_due_paise, due_at, sent_at, covers_from, covers_to, revision, root_bill_id, ' +
-  'payee_upi_snapshot, payee_name_snapshot, utr_required_snapshot, escalation_requested_at';
+  'payee_upi_snapshot, payee_name_snapshot, utr_required_snapshot, escalation_requested_at, ' +
+  'review_rounds, reject_count, clear_reason, close_reason';
 
 type BillRow = {
   id: string;
@@ -68,6 +79,10 @@ type BillRow = {
   payee_name_snapshot: string | null;
   utr_required_snapshot: boolean;
   escalation_requested_at: string | null;
+  review_rounds: number;
+  reject_count: number;
+  clear_reason: string | null;
+  close_reason: string | null;
 };
 
 type LineRow = {
@@ -79,6 +94,8 @@ type LineRow = {
   spot_type: string;
   label: string;
   amount_paise: number;
+  request_id: string;
+  source_changed_at: string | null;
 };
 
 type SubmissionRow = Omit<ComedianSubmissionView, 'file_ids'> & {
@@ -97,7 +114,14 @@ export function istDaysLeft(dueAt: string | null, now: Date): number | null {
   return Math.round((due - today) / 86_400_000);
 }
 
-function toView(b: BillRow, lines: LineRow[], now: Date): ComedianBillView {
+function toView(
+  b: BillRow,
+  lines: LineRow[],
+  warnings: Map<string, BillLineWarning>,
+  roots: Map<string, string>,
+  escalated: Set<string>,
+  now: Date,
+): ComedianBillView {
   const needsAction = NEEDS_ACTION.includes(b.status);
   const overdue = needsAction && b.due_at !== null && new Date(b.due_at).getTime() < now.getTime();
   const left = istDaysLeft(b.due_at, now);
@@ -113,6 +137,9 @@ function toView(b: BillRow, lines: LineRow[], now: Date): ComedianBillView {
     covers_from: b.covers_from,
     covers_to: b.covers_to,
     revision: b.revision,
+    original_bill_number: b.revision > 1 ? roots.get(b.root_bill_id ?? '') : undefined,
+    clear_reason: b.status === 'waived' || b.status === 'paid_offline' ? (b.clear_reason ?? undefined) : undefined,
+    close_reason: b.status === 'closed_by_admin' ? (b.close_reason ?? undefined) : undefined,
     payee_upi_id: b.payee_upi_snapshot,
     payee_name: b.payee_name_snapshot,
     utr_required: b.utr_required_snapshot,
@@ -124,11 +151,13 @@ function toView(b: BillRow, lines: LineRow[], now: Date): ComedianBillView {
       spot_type: l.spot_type,
       label: l.label,
       amount_paise: l.amount_paise,
+      warning: warnings.get(l.id),
     })),
     days_left: settled ? null : left,
     overdue,
     due_soon: needsAction && !overdue && left !== null && left <= DUE_SOON_DAYS,
     with_admin: !settled && b.escalation_requested_at !== null,
+    escalated: escalated.has(b.id),
     needs_action: needsAction,
   };
 }
@@ -150,7 +179,7 @@ export function registerComedianBillingRoutes(app: Express, deps: MeDeps): void 
     if (billIds.length === 0) return map;
     const { data, error } = await supabaseAdmin
       .from('bill_lines')
-      .select('id, bill_id, show_date, start_time, end_time, spot_type, label, amount_paise')
+      .select('id, bill_id, show_date, start_time, end_time, spot_type, label, amount_paise, request_id, source_changed_at')
       .in('bill_id', billIds)
       .eq('active', true)
       .order('show_date', { ascending: true })
@@ -167,6 +196,21 @@ export function registerComedianBillingRoutes(app: Express, deps: MeDeps): void 
     return map;
   }
 
+  /** The views of bills already known to be the caller's. Null if any read failed. */
+  async function views(rows: BillRow[]): Promise<ComedianBillView[] | null> {
+    const lines = await activeLines(rows.map((b) => b.id));
+    if (!lines) return null;
+    const unsettled = new Set(rows.filter((b) => UNSETTLED.includes(b.status)).map((b) => b.id));
+    const [warnings, roots, escalated] = await Promise.all([
+      lineWarnings(supabaseAdmin, [...lines.values()].flat(), unsettled),
+      originalNumbers(supabaseAdmin, rows),
+      escalatedAmong(supabaseAdmin, [...unsettled]),
+    ]);
+    if (!warnings || !roots || !escalated) return null;
+    const now = new Date();
+    return rows.map((b) => toView(b, lines.get(b.id) ?? [], warnings, roots, escalated, now));
+  }
+
   // ---- bills --------------------------------------------------------------------------------
 
   app.get('/api/me/bills', ...guard, async (req: AuthedRequest, res: Response) => {
@@ -179,11 +223,8 @@ export function registerComedianBillingRoutes(app: Express, deps: MeDeps): void 
       .order('sent_at', { ascending: false })
       .limit(MAX_BILLS);
     if (error) return fail500(res, 'bills', error);
-    const rows = (data ?? []) as unknown as BillRow[];
-    const lines = await activeLines(rows.map((b) => b.id));
-    if (!lines) return fail500(res, 'bills lines', null);
-    const now = new Date();
-    const out: ComedianBillView[] = rows.map((b) => toView(b, lines.get(b.id) ?? [], now));
+    const out = await views((data ?? []) as unknown as BillRow[]);
+    if (!out) return fail500(res, 'bills detail', null);
     res.status(200).json(out);
   });
 
@@ -194,49 +235,37 @@ export function registerComedianBillingRoutes(app: Express, deps: MeDeps): void 
       res.status(404).json({ error: 'not_found' });
       return;
     }
-    const { data, error } = await supabaseAdmin
-      .from('bills')
-      .select(BILL_COLUMNS)
-      .eq('id', id)
-      .eq('comedian_id', req.userId as string)
-      .in('status', VISIBLE)
-      .maybeSingle();
-    if (error) return fail500(res, 'bill', error);
-    if (!data) {
+    const userId = req.userId as string;
+    const found = await findPartyBill<BillRow>(supabaseAdmin, BILL_COLUMNS, 'comedian_id', userId, id, VISIBLE);
+    if (!found) return fail500(res, 'bill', null);
+    if (!found.bill) {
       res.status(404).json({ error: 'not_found' });
       return;
     }
-    const bill = data as unknown as BillRow;
-    const lines = await activeLines([bill.id]);
-    if (!lines) return fail500(res, 'bill lines', null);
-
-    // The thread belongs to the whole revision chain (messages carry the root bill id).
+    const bill = found.bill;
     const root = bill.root_bill_id ?? bill.id;
-    const { data: msgs, error: eM } = await supabaseAdmin
-      .from('bill_messages')
-      .select('id, author_role, kind, body, body_purged_at, revision, created_at')
-      .eq('root_bill_id', root)
-      .order('created_at', { ascending: true });
-    if (eM) return fail500(res, 'messages', eM);
 
-    const thread: ComedianBillMessageView[] = (msgs ?? []).map((m) => ({
-      id: m.id as string,
-      author_role: m.author_role as BillMessageAuthorRole,
-      kind: m.kind as BillMessageKind,
-      body: m.body_purged_at ? 'This message was removed after the retention period.' : (m.body as string),
-      revision: m.revision as number,
-      created_at: m.created_at as string,
-    }));
+    const [view, thread, chain, caps] = await Promise.all([
+      views([bill]),
+      chainThread(supabaseAdmin, root),
+      chainBills(supabaseAdmin, root, bill.revision),
+      billingCaps(supabaseAdmin),
+    ]);
+    if (!view || !thread || !chain || !caps) return fail500(res, 'bill detail', null);
+    const changes = await revisionChanges(supabaseAdmin, chain);
+    if (!changes) return fail500(res, 'bill changes', null);
+
     const { data: subs, error: eS } = await supabaseAdmin
       .from('payment_submissions')
-      .select('id, attempt_no, status, utr, submitted_at, decided_at, decision_reason, submission_files(id, deleted_at, created_at)')
-      .eq('bill_id', bill.id)
-      .eq('comedian_id', req.userId as string)
-      .order('attempt_no', { ascending: false });
+      .select('id, attempt_no, revision, status, utr, submitted_at, decided_at, decision_reason, submission_files(id, deleted_at, created_at)')
+      .in('bill_id', chain.map((c) => c.id))
+      .eq('comedian_id', userId)
+      .order('submitted_at', { ascending: false });
     if (eS) return fail500(res, 'submissions', eS);
     const submissions: ComedianSubmissionView[] = ((subs ?? []) as unknown as SubmissionRow[]).map((s) => ({
       id: s.id,
       attempt_no: s.attempt_no,
+      revision: s.revision,
       status: s.status,
       utr: s.utr,
       submitted_at: s.submitted_at,
@@ -244,7 +273,23 @@ export function registerComedianBillingRoutes(app: Express, deps: MeDeps): void 
       decision_reason: s.decision_reason,
       file_ids: s.submission_files.filter((f) => !f.deleted_at).map((f) => f.id),
     }));
-    const body: ComedianBillDetail = { bill: toView(bill, lines.get(bill.id) ?? [], new Date()), thread, submissions };
+    const roundsUsedUp = bill.review_rounds >= caps.review_rounds_max;
+    const body: ComedianBillDetail = {
+      bill: view[0],
+      thread,
+      submissions,
+      changes,
+      // For the screen only: the SQL functions decide again when the button is pressed.
+      review: {
+        rounds_used: bill.review_rounds,
+        rounds_max: caps.review_rounds_max,
+        can_request: NEEDS_ACTION.includes(bill.status) && !roundsUsedUp,
+        can_ask_admin:
+          UNSETTLED.includes(bill.status) &&
+          bill.escalation_requested_at === null &&
+          (roundsUsedUp || bill.reject_count >= caps.reject_max),
+      },
+    };
     res.status(200).json(body);
   });
 

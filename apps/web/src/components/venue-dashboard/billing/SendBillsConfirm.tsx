@@ -59,7 +59,7 @@ export default function SendBillsConfirm({ batch, dueDays, onSend, onClose }: Se
         ) : null}
         <div className="mt-5">
           <CtaButton type="button" onClick={onClose}>
-            Close
+            Go back
           </CtaButton>
         </div>
       </ModalShell>

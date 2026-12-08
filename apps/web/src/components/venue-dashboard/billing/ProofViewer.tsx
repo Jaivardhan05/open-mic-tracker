@@ -1,23 +1,37 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import CtaButton from "@/components/CtaButton";
 import { fetchProofUrl } from "@/hooks/useSubmitPayment";
 
 // The screenshots of one submission, for the owner who has to judge them: loaded as soon as they
 // are shown. Each link is signed and lasts about a minute; the picture stays on screen once loaded.
-function Shot({ fileId, number }: { fileId: string; number: number }) {
+type FetchUrl = (fileId: string) => Promise<string | null>;
+
+interface ShotProps {
+  fileId: string;
+  number: number;
+  fetchUrl: FetchUrl;
+  onLoaded?: () => void;
+}
+
+function Shot({ fileId, number, fetchUrl, onLoaded }: ShotProps) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [large, setLarge] = useState(false);
 
+  // Held in a ref: a parent that re-renders must not fetch the link again.
+  const loaded = useRef(onLoaded);
+  loaded.current = onLoaded;
+
   const load = useCallback(async () => {
     setFailed(false);
-    const next = await fetchProofUrl(fileId);
+    const next = await fetchUrl(fileId);
     setUrl(next);
     setFailed(next === null);
-  }, [fileId]);
+    if (next) loaded.current?.();
+  }, [fileId, fetchUrl]);
 
   useEffect(() => {
     void load();
@@ -55,12 +69,19 @@ function Shot({ fileId, number }: { fileId: string; number: number }) {
   );
 }
 
-export default function ProofViewer({ fileIds }: { fileIds: string[] }) {
+interface ProofViewerProps {
+  fileIds: string[];
+  /** Where the signed link comes from. The admin uses a different, logged route. Must be stable. */
+  fetchUrl?: FetchUrl;
+  onLoaded?: () => void;
+}
+
+export default function ProofViewer({ fileIds, fetchUrl = fetchProofUrl, onLoaded }: ProofViewerProps) {
   if (fileIds.length === 0) return <p className="text-sm text-zinc-500">The screenshots were removed after the retention period.</p>;
   return (
     <ul className="grid gap-3">
       {fileIds.map((id, i) => (
-        <Shot key={id} fileId={id} number={i + 1} />
+        <Shot key={id} fileId={id} number={i + 1} fetchUrl={fetchUrl} onLoaded={onLoaded} />
       ))}
     </ul>
   );

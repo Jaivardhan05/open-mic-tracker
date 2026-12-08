@@ -13,7 +13,7 @@ import OwnerBillCard from "./OwnerBillCard";
 import PaymentVerifyModal from "./PaymentVerifyModal";
 
 const SECTION = "font-[family-name:var(--font-bebas)] text-sm uppercase tracking-[0.12em] text-zinc-500";
-const AWAITING: OwnerBillView["status"][] = ["sent", "rejected", "review_requested"];
+const AWAITING: OwnerBillView["status"][] = ["sent", "rejected"];
 
 // The venue owner's side of /payments: the bills they sent, payments waiting for their check first.
 // Making and sending bills stays in the Billing section on /home. The page renders this directly
@@ -23,7 +23,8 @@ export default function OwnerPayments() {
   const { notices, markAllRead, refetch: refetchNotices } = useMyNotices();
   const { showToast } = useToast();
   const [openId, setOpenId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<OwnerBillDetail | null>(null);
+  // `for` is the id that was asked for: a replaced bill's id answers with its latest revision.
+  const [loaded, setLoaded] = useState<{ for: string; detail: OwnerBillDetail } | null>(null);
   const [detailError, setDetailError] = useState("");
   const openIdRef = useRef(openId);
   openIdRef.current = openId;
@@ -32,7 +33,7 @@ export default function OwnerPayments() {
     const next = await fetchOwnerBillDetail(id);
     // The owner may have closed it, or opened another, while this was loading.
     if (openIdRef.current !== id) return;
-    if (next) setDetail(next);
+    if (next) setLoaded({ for: id, detail: next });
     else {
       setDetailError("Couldn't open that bill. It may have changed. Please try again.");
       setOpenId(null);
@@ -41,7 +42,7 @@ export default function OwnerPayments() {
 
   useEffect(() => {
     if (!openId) return;
-    setDetail(null);
+    setLoaded(null);
     setDetailError("");
     void loadDetail(openId);
   }, [openId, loadDetail]);
@@ -51,13 +52,17 @@ export default function OwnerPayments() {
       .filter((b) => b.status === "submitted")
       .sort((a, b) => (a.waiting_since ?? "").localeCompare(b.waiting_since ?? ""));
     const awaiting = bills.filter((b) => AWAITING.includes(b.status)).sort((a, b) => (a.due_at ?? "").localeCompare(b.due_at ?? ""));
-    const settled = bills.filter((b) => b.status !== "submitted" && !AWAITING.includes(b.status));
+    const reviews = bills.filter((b) => b.status === "review_requested").sort((a, b) => (a.due_at ?? "").localeCompare(b.due_at ?? ""));
+    const settled = bills.filter((b) => b.status !== "submitted" && b.status !== "review_requested" && !AWAITING.includes(b.status));
     return [
       { title: "Waiting for your check", list: waiting },
+      { title: "Waiting for your reply", list: reviews },
       { title: "Awaiting payment", list: awaiting },
       { title: "Settled", list: settled },
     ];
   }, [bills]);
+
+  const detail = loaded && loaded.for === openId ? loaded.detail : null;
 
   function refresh() {
     void refetch();
@@ -102,10 +107,14 @@ export default function OwnerPayments() {
         </div>
       </div>
 
-      {openId && detail && detail.bill.id === openId ? (
+      {detail ? (
         <PaymentVerifyModal
           detail={detail}
           onRefresh={refresh}
+          onUpdated={(message) => {
+            showToast(message);
+            refresh();
+          }}
           onDecided={(message) => {
             setOpenId(null);
             showToast(message);

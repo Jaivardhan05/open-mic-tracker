@@ -22,6 +22,7 @@ const BASE = {
   sent_at: "2026-12-03T10:00:00Z",
   utr_required: false,
   with_admin: false,
+  escalated: false,
   revision: 1,
 };
 
@@ -98,6 +99,7 @@ const REVISION: ComedianBillView = {
   days_left: 6,
   due_soon: false,
   with_admin: true,
+  escalated: true,
 };
 
 const SETTLED_PAID: ComedianBillView = {

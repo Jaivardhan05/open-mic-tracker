@@ -18,7 +18,10 @@ export default function OwnerBillCard({ bill, onOpen }: { bill: OwnerBillView; o
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="truncate font-bold text-white">{bill.comedian_name}</h3>
-          <p className="text-xs text-zinc-500">{bill.bill_number}</p>
+          <p className="text-xs text-zinc-500">
+            {bill.bill_number}
+            {bill.revision > 1 ? ` · Revision ${bill.revision} of ${bill.original_bill_number ?? bill.bill_number}` : ""}
+          </p>
         </div>
         <p className="shrink-0 font-[family-name:var(--font-bebas)] text-2xl tracking-[0.04em] text-white">
           {formatRupees(bill.amount_due_paise)}
@@ -39,7 +42,7 @@ export default function OwnerBillCard({ bill, onOpen }: { bill: OwnerBillView; o
 
       <div className="mt-3">
         <CtaButton type="button" className="min-h-[44px]" onClick={() => onOpen(bill.id)}>
-          {waiting ? "Check this payment" : "View details"}
+          {waiting ? "Check this payment" : bill.status === "review_requested" ? "Read and reply" : "View details"}
         </CtaButton>
       </div>
     </article>

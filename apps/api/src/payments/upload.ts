@@ -23,8 +23,9 @@ type AuthedRequest = Request & { userId?: string; billRow?: BillRow };
 type BillRow = { id: string; venue_id: string; status: string; revision: number; utr_required_snapshot: boolean };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// A comedian's own bill in any state they can see; the state itself is judged later.
-const VISIBLE = ['sent', 'review_requested', 'submitted', 'rejected', 'accepted', 'paid_offline', 'waived', 'closed_by_admin'];
+// A comedian's own bill in any state they can see, or one replaced by a revision (so a stale screen
+// gets "this bill changed" and not "not found"); the state itself is judged later.
+const VISIBLE = ['sent', 'review_requested', 'submitted', 'rejected', 'accepted', 'paid_offline', 'waived', 'closed_by_admin', 'superseded'];
 const SUBMITTABLE = ['sent', 'rejected'];
 
 function refuse(res: Response, status: number, code: string, extra: Record<string, unknown> = {}) {

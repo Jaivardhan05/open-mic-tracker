@@ -2,12 +2,24 @@ import type { Express, Request, RequestHandler, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { BillingLimits } from './rateLimits.js';
 import { istDaysLeft } from './me.js';
+import {
+  OWNER_CANCEL_CATEGORIES,
+  UNSETTLED,
+  billingCaps,
+  chainBills,
+  chainThread,
+  escalatedAmong,
+  findPartyBill,
+  lineWarnings,
+  originalNumbers,
+  revisionChanges,
+  unbillableRequests,
+} from './billReads.js';
 import type {
-  BillMessageAuthorRole,
-  BillMessageKind,
+  BillLineOwnerCancelCategory,
+  BillLineWarning,
   BillStatus,
   ComedianBillLineView,
-  ComedianBillMessageView,
   OwnerBillDetail,
   OwnerBillView,
   OwnerBillingStatus,
@@ -42,15 +54,20 @@ const MAX_UTR_BODY = 40;
 
 const BILL_COLUMNS =
   'id, bill_number, venue_name, comedian_name, status, amount_due_paise, due_at, sent_at, covers_from, covers_to, ' +
-  'revision, root_bill_id, utr_required_snapshot, reject_count, needs_review, escalation_requested_at';
+  'revision, root_bill_id, utr_required_snapshot, reject_count, needs_review, escalation_requested_at, clear_reason, close_reason';
 
-type BillRow = Omit<OwnerBillView, 'utr_required' | 'with_admin' | 'overdue' | 'waiting_since' | 'lines'> & {
+type BillRow = Omit<
+  OwnerBillView,
+  'utr_required' | 'with_admin' | 'escalated' | 'overdue' | 'waiting_since' | 'lines' | 'clear_reason' | 'close_reason' | 'original_bill_number'
+> & {
+  clear_reason: string | null;
+  close_reason: string | null;
   root_bill_id: string | null;
   utr_required_snapshot: boolean;
   escalation_requested_at: string | null;
 };
 
-type LineRow = ComedianBillLineView & { bill_id: string };
+type LineRow = ComedianBillLineView & { bill_id: string; request_id: string; source_changed_at: string | null };
 
 type SubmissionRow = Omit<OwnerSubmissionView, 'duplicate_flag' | 'file_ids'> & {
   file_dup_flag: OwnerSubmissionView['duplicate_flag'];
@@ -79,7 +96,15 @@ function fail500(res: Response, where: string, error: { message?: string } | nul
   refuse(res, 500, 'billing_request_failed');
 }
 
-function toView(b: BillRow, lines: LineRow[], waitingSince: string | null, now: Date): OwnerBillView {
+function toView(
+  b: BillRow,
+  lines: LineRow[],
+  warnings: Map<string, BillLineWarning>,
+  roots: Map<string, string>,
+  waitingSince: string | null,
+  escalated: Set<string>,
+  now: Date,
+): OwnerBillView {
   const unpaid = b.status === 'sent' || b.status === 'rejected';
   const left = istDaysLeft(b.due_at, now);
   return {
@@ -94,10 +119,14 @@ function toView(b: BillRow, lines: LineRow[], waitingSince: string | null, now: 
     covers_from: b.covers_from,
     covers_to: b.covers_to,
     revision: b.revision,
+    original_bill_number: b.revision > 1 ? roots.get(b.root_bill_id ?? '') : undefined,
+    clear_reason: b.status === 'waived' || b.status === 'paid_offline' ? (b.clear_reason ?? undefined) : undefined,
+    close_reason: b.status === 'closed_by_admin' ? (b.close_reason ?? undefined) : undefined,
     utr_required: b.utr_required_snapshot,
     reject_count: b.reject_count,
     needs_review: b.needs_review,
     with_admin: !SETTLED.includes(b.status) && b.escalation_requested_at !== null,
+    escalated: escalated.has(b.id),
     overdue: unpaid && left !== null && b.due_at !== null && new Date(b.due_at).getTime() < now.getTime(),
     waiting_since: waitingSince,
     lines: lines.map((l) => ({
@@ -108,6 +137,7 @@ function toView(b: BillRow, lines: LineRow[], waitingSince: string | null, now: 
       spot_type: l.spot_type,
       label: l.label,
       amount_paise: l.amount_paise,
+      warning: warnings.get(l.id),
     })),
   };
 }
@@ -125,7 +155,7 @@ export function registerOwnerDecisionRoutes(app: Express, deps: DecisionDeps): v
     const [l, w] = await Promise.all([
       supabaseAdmin
         .from('bill_lines')
-        .select('id, bill_id, show_date, start_time, end_time, spot_type, label, amount_paise')
+        .select('id, bill_id, show_date, start_time, end_time, spot_type, label, amount_paise, request_id, source_changed_at')
         .in('bill_id', billIds)
         .eq('active', true)
         .order('show_date', { ascending: true })
@@ -139,6 +169,46 @@ export function registerOwnerDecisionRoutes(app: Express, deps: DecisionDeps): v
     for (const row of (l.data ?? []) as LineRow[]) lines.set(row.bill_id, [...(lines.get(row.bill_id) ?? []), row]);
     for (const row of w.data ?? []) waiting.set(row.bill_id as string, row.submitted_at as string);
     return { lines, waiting };
+  }
+
+  /** The views of bills already known to be the caller's. Null if any read failed. */
+  async function views(rows: BillRow[]): Promise<OwnerBillView[] | null> {
+    const more = await extras(rows.map((b) => b.id));
+    if (!more) return null;
+    const unsettled = new Set(rows.filter((b) => UNSETTLED.includes(b.status)).map((b) => b.id));
+    const [warnings, roots, escalated] = await Promise.all([
+      lineWarnings(supabaseAdmin, [...more.lines.values()].flat(), unsettled),
+      originalNumbers(supabaseAdmin, rows),
+      escalatedAmong(supabaseAdmin, [...unsettled]),
+    ]);
+    if (!warnings || !roots || !escalated) return null;
+    const now = new Date();
+    return rows.map((b) => toView(b, more.lines.get(b.id) ?? [], warnings, roots, more.waiting.get(b.id) ?? null, escalated, now));
+  }
+
+  /** Fees the owner cancelled on this chain: each revision carries them onto the live bill. */
+  async function removedFees(bill: BillRow): Promise<OwnerBillDetail['removed_fees'] | null> {
+    const { data, error } = await supabaseAdmin
+      .from('bill_lines')
+      .select('id, show_date, start_time, end_time, spot_type, label, amount_paise, request_id, removed_category, removed_reason, reinstated')
+      .eq('bill_id', bill.id)
+      .eq('active', false)
+      .in('removed_category', OWNER_CANCEL_CATEGORIES)
+      .order('show_date', { ascending: true })
+      .order('start_time', { ascending: true });
+    if (error) {
+      console.error('[owner-decisions] removed fees:', error.message);
+      return null;
+    }
+    const gone = await unbillableRequests(supabaseAdmin, (data ?? []).map((l) => l.request_id as string));
+    if (!gone) return null;
+    const open = UNSETTLED.includes(bill.status) && bill.status !== 'submitted';
+    return (data ?? []).map(({ request_id, removed_category, removed_reason, reinstated, ...line }) => ({
+      ...(line as ComedianBillLineView),
+      category: removed_category as BillLineOwnerCancelCategory,
+      note: removed_reason as string | null,
+      can_add_back: open && !reinstated && !gone.has(request_id as string),
+    }));
   }
 
   app.get(`${base}/bills`, ...guard, async (req: AuthedRequest, res: Response) => {
@@ -155,10 +225,8 @@ export function registerOwnerDecisionRoutes(app: Express, deps: DecisionDeps): v
     const [open, settled] = await Promise.all([mine(OPEN, MAX_OPEN), mine(SETTLED, MAX_SETTLED)]);
     if (open.error || settled.error) return fail500(res, 'bills', open.error ?? settled.error);
     const rows = [...(open.data ?? []), ...(settled.data ?? [])] as unknown as BillRow[];
-    const more = await extras(rows.map((b) => b.id));
-    if (!more) return fail500(res, 'bills extras', null);
-    const now = new Date();
-    const out: OwnerBillView[] = rows.map((b) => toView(b, more.lines.get(b.id) ?? [], more.waiting.get(b.id) ?? null, now));
+    const out = await views(rows);
+    if (!out) return fail500(res, 'bills detail', null);
     res.status(200).json(out);
   });
 
@@ -166,45 +234,34 @@ export function registerOwnerDecisionRoutes(app: Express, deps: DecisionDeps): v
     res.set('Cache-Control', 'no-store');
     const id = String(req.params.id ?? '');
     if (!UUID_RE.test(id)) return refuse(res, 404, 'not_found');
-    const { data, error } = await supabaseAdmin
-      .from('bills')
-      .select(BILL_COLUMNS)
-      .eq('id', id)
-      .eq('venue_owner_id', req.userId as string)
-      .in('status', [...OPEN, ...SETTLED])
-      .maybeSingle();
-    if (error) return fail500(res, 'bill', error);
-    if (!data) return refuse(res, 404, 'not_found');
-    const bill = data as unknown as BillRow;
+    const userId = req.userId as string;
+    const found = await findPartyBill<BillRow>(supabaseAdmin, BILL_COLUMNS, 'venue_owner_id', userId, id, [...OPEN, ...SETTLED]);
+    if (!found) return fail500(res, 'bill', null);
+    if (!found.bill) return refuse(res, 404, 'not_found');
+    const bill = found.bill;
+    const root = bill.root_bill_id ?? bill.id;
 
-    const [more, msgs, subs] = await Promise.all([
-      extras([bill.id]),
-      // The thread belongs to the whole revision chain.
-      supabaseAdmin
-        .from('bill_messages')
-        .select('id, author_role, kind, body, body_purged_at, revision, created_at')
-        .eq('root_bill_id', bill.root_bill_id ?? bill.id)
-        .order('created_at', { ascending: true }),
-      supabaseAdmin
-        .from('payment_submissions')
-        .select(
-          'id, attempt_no, revision, status, amount_paise, utr, verified_utr, amount_received_paise, file_dup_flag, ' +
-            'submitted_at, decided_at, decision_reason, submission_files(id, deleted_at, created_at)',
-        )
-        .eq('bill_id', bill.id)
-        .eq('venue_owner_id', req.userId as string)
-        .order('attempt_no', { ascending: false }),
+    const [view, thread, chain, caps, removed] = await Promise.all([
+      views([bill]),
+      chainThread(supabaseAdmin, root),
+      chainBills(supabaseAdmin, root, bill.revision),
+      billingCaps(supabaseAdmin),
+      removedFees(bill),
     ]);
-    if (!more || msgs.error || subs.error) return fail500(res, 'bill detail', msgs.error ?? subs.error);
+    if (!view || !thread || !chain || !caps || !removed) return fail500(res, 'bill detail', null);
+    const changes = await revisionChanges(supabaseAdmin, chain);
+    if (!changes) return fail500(res, 'bill changes', null);
 
-    const thread: ComedianBillMessageView[] = (msgs.data ?? []).map((m) => ({
-      id: m.id as string,
-      author_role: m.author_role as BillMessageAuthorRole,
-      kind: m.kind as BillMessageKind,
-      body: m.body_purged_at ? 'This message was removed after the retention period.' : (m.body as string),
-      revision: m.revision as number,
-      created_at: m.created_at as string,
-    }));
+    const subs = await supabaseAdmin
+      .from('payment_submissions')
+      .select(
+        'id, attempt_no, revision, status, amount_paise, utr, verified_utr, amount_received_paise, file_dup_flag, ' +
+          'submitted_at, decided_at, decision_reason, submission_files(id, deleted_at, created_at)',
+      )
+      .in('bill_id', chain.map((c) => c.id))
+      .eq('venue_owner_id', userId)
+      .order('submitted_at', { ascending: false });
+    if (subs.error) return fail500(res, 'submissions', subs.error);
     const submissions: OwnerSubmissionView[] = ((subs.data ?? []) as unknown as SubmissionRow[]).map(
       ({ file_dup_flag, submission_files, ...s }) => ({
         ...s,
@@ -216,9 +273,12 @@ export function registerOwnerDecisionRoutes(app: Express, deps: DecisionDeps): v
       }),
     );
     const body: OwnerBillDetail = {
-      bill: toView(bill, more.lines.get(bill.id) ?? [], more.waiting.get(bill.id) ?? null, new Date()),
+      bill: view[0],
       thread,
       submissions,
+      changes,
+      removed_fees: removed,
+      revisions_left: Math.max(0, caps.max_revisions_per_bill - bill.revision + 1),
     };
     res.status(200).json(body);
   });
@@ -302,12 +362,15 @@ export function registerOwnerDecisionRoutes(app: Express, deps: DecisionDeps): v
   app.get(`${base}/status`, ...guard, async (req: AuthedRequest, res: Response) => {
     res.set('Cache-Control', 'no-store');
     const userId = req.userId as string;
-    const [waiting, unread] = await Promise.all([
-      supabaseAdmin.from('bills').select('id', { count: 'exact', head: true }).eq('venue_owner_id', userId).eq('status', 'submitted'),
+    const count = (status: BillStatus) =>
+      supabaseAdmin.from('bills').select('id', { count: 'exact', head: true }).eq('venue_owner_id', userId).eq('status', status);
+    const [waiting, reviews, unread] = await Promise.all([
+      count('submitted'),
+      count('review_requested'),
       supabaseAdmin.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', userId).is('read_at', null),
     ]);
-    if (waiting.error || unread.error) return fail500(res, 'status', waiting.error ?? unread.error);
-    const body: OwnerBillingStatus = { waiting: waiting.count ?? 0, unread_notices: unread.count ?? 0 };
+    if (waiting.error || reviews.error || unread.error) return fail500(res, 'status', waiting.error ?? reviews.error ?? unread.error);
+    const body: OwnerBillingStatus = { waiting: waiting.count ?? 0, reviews: reviews.count ?? 0, unread_notices: unread.count ?? 0 };
     res.status(200).json(body);
   });
 }

@@ -20,17 +20,18 @@ export default function ComedianPayments() {
   const { bills, isLoading, error, refetch } = useMyBills();
   const { notices, markAllRead } = useMyNotices();
   const [openId, setOpenId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<ComedianBillDetail | null>(null);
+  // `for` is the id that was asked for: a replaced bill's id answers with its latest revision.
+  const [loaded, setLoaded] = useState<{ for: string; detail: ComedianBillDetail } | null>(null);
   const [detailError, setDetailError] = useState("");
 
   useEffect(() => {
     if (!openId) return;
     let cancelled = false;
-    setDetail(null);
+    setLoaded(null);
     setDetailError("");
     void fetchBillDetail(openId).then((d) => {
       if (cancelled) return;
-      if (d) setDetail(d);
+      if (d) setLoaded({ for: openId, detail: d });
       else {
         setDetailError("Couldn't open that bill. It may have changed. Please try again.");
         setOpenId(null);
@@ -48,12 +49,14 @@ export default function ComedianPayments() {
     void refetch();
     if (!openId) return;
     const next = await fetchBillDetail(openId);
-    if (next) setDetail((current) => (current && current.bill.id === next.bill.id ? next : current));
+    if (next) setLoaded((current) => (current && current.for === openId ? { for: openId, detail: next } : current));
     else {
       setDetailError("Couldn't refresh that bill. Please open it again.");
       setOpenId(null);
     }
   }
+
+  const detail = loaded && loaded.for === openId ? loaded.detail : null;
 
   const { open, settled } = useMemo(() => {
     const o = bills
@@ -107,11 +110,13 @@ export default function ComedianPayments() {
       {/* Inside <main>, not a direct child of .layout-root: globals.css forces position: relative on
           every direct child of .layout-root, which turns this fixed overlay into a block in the page
           flow. Also outside any glass panel (its backdrop-filter would clip the overlay). */}
-      {openId && detail && detail.bill.id === openId ? (
+      {detail ? (
         <BillDetailSheet
           bill={detail.bill}
           thread={detail.thread}
           submissions={detail.submissions}
+          changes={detail.changes}
+          review={detail.review}
           onRefresh={() => void refreshOpenBill()}
           onClose={() => setOpenId(null)}
         />
