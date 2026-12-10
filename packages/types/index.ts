@@ -1183,33 +1183,3 @@ export interface AdminAccountSearch {
   /** True when there are more matches than were returned. */
   more: boolean;
 }
-
-// ---- Payment history --------------------------------------------------------------------------
-
-export type HistoryOutcome = "paid_upi" | "received_outside" | "waived" | "closed_by_admin";
-
-export interface HistoryEntry {
-  bill_id: string;
-  bill_number: string;
-  venue_name: string;
-  comedian_name: string;
-  outcome: HistoryOutcome;
-  amount_paise: number;
-  /** When the bill was finished: accepted, marked received, waived or closed. */
-  settled_at: string;
-  /** When the comedian sent proof; only for a payment that was accepted. */
-  submitted_at: string | null;
-  utr: string | null;
-}
-
-export interface PaymentHistory {
-  entries: HistoryEntry[];
-  /** The totals cover everything the filters match, not just this page. */
-  count: number;
-  paid_count: number;
-  paid_paise: number;
-  /** Newest first; `month` is YYYY-MM in India time. */
-  months: { month: string; paid_paise: number }[];
-  /** Pass as `offset` for the next page; null on the last one. */
-  next_offset: number | null;
-}

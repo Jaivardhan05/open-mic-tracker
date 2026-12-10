@@ -17,7 +17,6 @@ import { registerBillReviewRoutes } from './payments/review.js';
 import { registerAdminBillingRoutes } from './payments/admin.js';
 import { registerDuesRoutes } from './payments/dues.js';
 import { registerAdminAccountRoutes } from './payments/accounts.js';
-import { registerPaymentHistoryRoutes } from './payments/history.js';
 import { createProofStorage } from './payments/proofStorage.js';
 import { createBillingLimits } from './payments/rateLimits.js';
 
@@ -2047,8 +2046,6 @@ const proofStorage = createProofStorage(supabaseAdmin);
 registerAdminBillingRoutes(app, { supabaseAdmin, storage: proofStorage, limits: billingLimits });
 // Admin account routes (Step 10): /api/admin/accounts/* and /api/admin/dues-overrides, under the same guard.
 registerAdminAccountRoutes(app, { supabaseAdmin, limits: billingLimits });
-// Payment history: /api/me/history, /api/owner/billing/history and (under the admin guard) /api/admin/payments/history
-registerPaymentHistoryRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
 // Dues block (Step 9): /api/owner/billing/dues and /api/me/dues-status
 registerDuesRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
 // Payment submission (Step 5): POST /api/me/bills/:id/submit and GET /api/billing/files/:fileId/url
