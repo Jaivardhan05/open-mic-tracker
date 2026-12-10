@@ -16,11 +16,15 @@ import { registerPaymentSubmissionRoutes } from './payments/upload.js';
 import { registerBillReviewRoutes } from './payments/review.js';
 import { registerAdminBillingRoutes } from './payments/admin.js';
 import { registerDuesRoutes } from './payments/dues.js';
+import { registerAdminAccountRoutes } from './payments/accounts.js';
+import { registerPaymentHistoryRoutes } from './payments/history.js';
 import { createProofStorage } from './payments/proofStorage.js';
 import { createBillingLimits } from './payments/rateLimits.js';
 
 interface AuthedRequest extends Request {
   userId?: string;
+  /** Read by requireUser along with the active flag; null when there is no users row. */
+  userRole?: string | null;
 }
 
 async function requireUser(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -34,26 +38,40 @@ async function requireUser(req: AuthedRequest, res: Response, next: NextFunction
 
   const { data, error } = await supabase.auth.getUser(token);
 
+  const deactivated = { error: 'This account has been deactivated. Contact support.', code: 'account_deactivated' };
+
   if (error || !data.user) {
+    if (error?.code === 'user_banned') {
+      res.status(403).json(deactivated);
+      return;
+    }
     res.status(401).json({ error: 'Invalid or expired session' });
     return;
   }
 
+  // A deactivated account is refused even while its token is still valid. If the
+  // flag cannot be read, the request is refused too.
+  // The role comes along, so requireRole needs no read of its own.
+  const account = await supabaseAdmin.from('users').select('is_active, role').eq('id', data.user.id).maybeSingle();
+  if (account.error) {
+    console.error('[auth] account check:', account.error.message);
+    res.status(500).json({ error: 'Could not check your account' });
+    return;
+  }
+  if (account.data && account.data.is_active === false) {
+    res.status(403).json(deactivated);
+    return;
+  }
+
   req.userId = data.user.id;
+  req.userRole = (account.data?.role as string | undefined) ?? null;
   next();
 }
 
 function requireRole(role: 'comedian' | 'venue_producer' | 'admin') {
-  return async (req: AuthedRequest, res: Response, next: NextFunction) => {
-    const userId = req.userId as string;
-
-    const { data, error } = await supabaseAdmin
-      .from('users')
-      .select('role')
-      .eq('id', userId)
-      .single();
-
-    if (error || !data || data.role !== role) {
+  // Always runs after requireUser, which read the role from the database for this request.
+  return (req: AuthedRequest, res: Response, next: NextFunction) => {
+    if (req.userRole !== role) {
       res.status(403).json({ error: 'Forbidden' });
       return;
     }
@@ -2027,6 +2045,10 @@ registerBillReviewRoutes(app, { requireUser, requireRole, supabaseAdmin, limits:
 // Admin payment routes (/api/admin/payments/*): below the /api/admin guard above, which authorises them.
 const proofStorage = createProofStorage(supabaseAdmin);
 registerAdminBillingRoutes(app, { supabaseAdmin, storage: proofStorage, limits: billingLimits });
+// Admin account routes (Step 10): /api/admin/accounts/* and /api/admin/dues-overrides, under the same guard.
+registerAdminAccountRoutes(app, { supabaseAdmin, limits: billingLimits });
+// Payment history: /api/me/history, /api/owner/billing/history and (under the admin guard) /api/admin/payments/history
+registerPaymentHistoryRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
 // Dues block (Step 9): /api/owner/billing/dues and /api/me/dues-status
 registerDuesRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
 // Payment submission (Step 5): POST /api/me/bills/:id/submit and GET /api/billing/files/:fileId/url

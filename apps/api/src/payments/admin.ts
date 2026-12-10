@@ -101,6 +101,8 @@ export function registerAdminBillingRoutes(app: Express, deps: AdminDeps): void 
   /** Runs the function and passes back its result without the `success` marker. */
   async function run(res: Response, fn: string, args: Record<string, unknown>) {
     const { data, error } = await supabaseAdmin.rpc(fn, args);
+    // Raised by the 037 trigger, e.g. reopening a bill of a deactivated account.
+    if (error?.message?.includes('account_deactivated')) return refuse(res, 409, 'account_deactivated');
     if (error) return fail500(res, fn, error);
     const { success, code, ...rest } = (data ?? {}) as { success?: boolean; code?: string } & Record<string, unknown>;
     if (success !== true) return refuse(res, statusForCode(code ?? 'billing_failed'), code ?? 'billing_failed', rest);

@@ -199,6 +199,8 @@ export async function signUpVenueProducer(params: {
   return { user: authUser, error: null };
 }
 
+export const DEACTIVATED_MESSAGE = "This account has been deactivated. Contact support.";
+
 export async function signInUser(email: string, password: string): Promise<{
   user: AuthUser | null;
   error: string | null;
@@ -209,7 +211,7 @@ export async function signInUser(email: string, password: string): Promise<{
   });
 
   if (error) {
-    return { user: null, error: error.message };
+    return { user: null, error: error.code === "user_banned" ? DEACTIVATED_MESSAGE : error.message };
   }
 
   if (!data.user) {
@@ -225,6 +227,12 @@ export async function signInUser(email: string, password: string): Promise<{
 
   if (profileError || !profile) {
     return { user: null, error: "Profile not found. Please try again." };
+  }
+
+  // Normally sign-in itself is banned; this covers a ban that didn't go through.
+  if (profile.is_active === false) {
+    await supabase.auth.signOut();
+    return { user: null, error: DEACTIVATED_MESSAGE };
   }
 
   let venueName: string | undefined;

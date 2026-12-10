@@ -1138,3 +1138,78 @@ export type ComedianDuesStatus =
       amount_due_paise: number;
       bills: { bill_id: string; bill_number: string; amount_paise: number; due_at: string }[];
     };
+
+// ---- Account protection (Step 10) -------------------------------------------------------------
+
+export interface AccountBlockers {
+  open_bills: number;
+  upcoming_spots: number;
+  recent_spots: number;
+  /** When the last recently performed spot stops blocking; null when there is none. */
+  recent_clear_at: string | null;
+  /** Names of this owner's venues that are live (approved and not suspended). */
+  live_venues: string[];
+  is_admin: boolean;
+  blocked: boolean;
+}
+
+export interface AdminAccount {
+  id: string;
+  name: string;
+  email: string;
+  role: "comedian" | "venue_producer" | "admin";
+  is_active: boolean;
+  /** Whether sign-in is banned; null when it could not be checked. */
+  sign_in_banned: boolean | null;
+  /** Other accounts whose email counts as the same address for the dues block. */
+  matching_accounts: number;
+  /** True when an admin has unlinked this account from that matching. */
+  email_unlinked: boolean;
+  blockers: AccountBlockers;
+}
+
+export interface AdminAccountMatch {
+  id: string;
+  name: string;
+  email: string;
+  role: AdminAccount["role"];
+  is_active: boolean;
+  /** Venues this account owns. */
+  venue_names: string[];
+}
+
+export interface AdminAccountSearch {
+  results: AdminAccountMatch[];
+  /** True when there are more matches than were returned. */
+  more: boolean;
+}
+
+// ---- Payment history --------------------------------------------------------------------------
+
+export type HistoryOutcome = "paid_upi" | "received_outside" | "waived" | "closed_by_admin";
+
+export interface HistoryEntry {
+  bill_id: string;
+  bill_number: string;
+  venue_name: string;
+  comedian_name: string;
+  outcome: HistoryOutcome;
+  amount_paise: number;
+  /** When the bill was finished: accepted, marked received, waived or closed. */
+  settled_at: string;
+  /** When the comedian sent proof; only for a payment that was accepted. */
+  submitted_at: string | null;
+  utr: string | null;
+}
+
+export interface PaymentHistory {
+  entries: HistoryEntry[];
+  /** The totals cover everything the filters match, not just this page. */
+  count: number;
+  paid_count: number;
+  paid_paise: number;
+  /** Newest first; `month` is YYYY-MM in India time. */
+  months: { month: string; paid_paise: number }[];
+  /** Pass as `offset` for the next page; null on the last one. */
+  next_offset: number | null;
+}

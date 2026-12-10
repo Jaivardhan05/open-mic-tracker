@@ -11,6 +11,7 @@ const BASE = "/api/admin/payments";
 const UNSURE = "Couldn't reach the server. Check again before you retry.";
 
 const MESSAGES: Record<string, string> = {
+  account_deactivated: "This bill belongs to a deactivated account. Reactivate it first.",
   state_changed: "This bill changed while you were looking. It has been refreshed; please check it again.",
   not_found: "That could not be found. Refresh and try again.",
   not_escalated: "This bill is no longer escalated, so it can't be closed.",

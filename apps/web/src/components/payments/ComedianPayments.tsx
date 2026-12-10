@@ -4,14 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { ComedianBillDetail } from "@repo/types";
 
+import CtaButton from "@/components/CtaButton";
 import { announceBillingChanged, fetchBillDetail, useMyBills, useMyNotices } from "@/hooks/useMyBills";
 
 import BillCard from "./BillCard";
 import BillDetailSheet from "./BillDetailSheet";
 import NoticesStrip from "./NoticesStrip";
+import PaymentHistoryList from "./PaymentHistoryList";
 import { isSettled } from "./format";
-
-const SECTION = "font-[family-name:var(--font-bebas)] text-sm uppercase tracking-[0.12em] text-zinc-500";
 
 // The comedian's side of /payments. Each bill is its own card (decision D1): there is no combined
 // total and no grouping across venues. Proof of payment is submitted from a bill's detail sheet.
@@ -20,6 +20,9 @@ export default function ComedianPayments() {
   const { bills, isLoading, error, refetch } = useMyBills();
   const { notices, markAllRead } = useMyNotices();
   const [openId, setOpenId] = useState<string | null>(null);
+  const [tab, setTab] = useState<"bills" | "history">("bills");
+  // Bumped each time History is opened, so it re-reads behind what it already shows.
+  const [historyVisit, setHistoryVisit] = useState(0);
   // `for` is the id that was asked for: a replaced bill's id answers with its latest revision.
   const [loaded, setLoaded] = useState<{ for: string; detail: ComedianBillDetail } | null>(null);
   const [detailError, setDetailError] = useState("");
@@ -58,15 +61,17 @@ export default function ComedianPayments() {
 
   const detail = loaded && loaded.for === openId ? loaded.detail : null;
 
-  const { open, settled } = useMemo(() => {
-    const o = bills
-      .filter((b) => !isSettled(b))
-      .sort((a, b) => {
-        if (a.needs_action !== b.needs_action) return a.needs_action ? -1 : 1;
-        return (a.due_at ?? "").localeCompare(b.due_at ?? "");
-      });
-    return { open: o, settled: bills.filter(isSettled) };
-  }, [bills]);
+  // Finished bills are in History.
+  const open = useMemo(
+    () =>
+      bills
+        .filter((b) => !isSettled(b))
+        .sort((a, b) => {
+          if (a.needs_action !== b.needs_action) return a.needs_action ? -1 : 1;
+          return (a.due_at ?? "").localeCompare(b.due_at ?? "");
+        }),
+    [bills],
+  );
 
   return (
     <>
@@ -74,35 +79,55 @@ export default function ComedianPayments() {
         <h1 className="font-[family-name:var(--font-bebas)] text-4xl uppercase tracking-[0.05em] text-white">Payments</h1>
         <p className="mt-1 text-sm text-zinc-400">Bills from venues for your spots. Each bill stands on its own.</p>
 
-        <div className="mt-6 grid gap-6">
+        <div className="mt-4 flex flex-wrap gap-6">
+          {(["bills", "history"] as const).map((key) => (
+            <CtaButton
+              key={key}
+              type="button"
+              className="min-h-[44px]"
+              active={tab === key}
+              aria-pressed={tab === key}
+              onClick={() => {
+                setTab(key);
+                if (key === "history" && tab !== "history") setHistoryVisit((v) => v + 1);
+              }}
+            >
+              {key === "bills" ? "Open bills" : "History"}
+            </CtaButton>
+          ))}
+        </div>
+
+        <div className="mt-4 grid gap-6">
           <NoticesStrip notices={notices} onMarkAllRead={markAllRead} onOpenBill={setOpenId} />
 
-          {isLoading ? <p className="text-sm text-zinc-500">Loading your bills…</p> : null}
-          {error ? <p className="text-sm text-red-400">{error}</p> : null}
           {detailError ? <p className="text-sm text-red-400">{detailError}</p> : null}
 
-          {!isLoading && !error && bills.length === 0 ? (
-            <p className="glass-panel rounded-2xl p-5 text-sm text-zinc-400">
-              You have no bills yet. They appear here when a venue sends you one.
-            </p>
-          ) : null}
+          {/* Always mounted, so it is ready before the tab is pressed. */}
+          <div hidden={tab !== "history"}>
+            <PaymentHistoryList side="comedian" version={historyVisit} onOpen={setOpenId} />
+          </div>
 
-          {open.length > 0 ? (
-            <div className="grid gap-3">
-              <p className={SECTION}>Open bills</p>
-              {open.map((b) => (
-                <BillCard key={b.id} bill={b} onOpen={setOpenId} />
-              ))}
-            </div>
-          ) : null}
+          {tab === "bills" ? (
+            <>
+              {isLoading ? <p className="text-sm text-zinc-500">Loading your bills…</p> : null}
+              {error ? <p className="text-sm text-red-400">{error}</p> : null}
 
-          {settled.length > 0 ? (
-            <div className="grid gap-3">
-              <p className={SECTION}>Settled</p>
-              {settled.map((b) => (
-                <BillCard key={b.id} bill={b} onOpen={setOpenId} />
-              ))}
-            </div>
+              {!isLoading && !error && open.length === 0 ? (
+                <p className="glass-panel rounded-2xl p-5 text-sm text-zinc-400">
+                  {bills.length === 0
+                    ? "You have no bills yet. They appear here when a venue sends you one."
+                    : "Nothing to pay. Finished bills are in History."}
+                </p>
+              ) : null}
+
+              {open.length > 0 ? (
+                <div className="grid gap-3">
+                  {open.map((b) => (
+                    <BillCard key={b.id} bill={b} onOpen={setOpenId} />
+                  ))}
+                </div>
+              ) : null}
+            </>
           ) : null}
         </div>
       </div>

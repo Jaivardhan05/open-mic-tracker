@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "../../src/context/AuthContext";
 import CtaButton from "../../src/components/CtaButton";
 import {
+  DEACTIVATED_MESSAGE,
   signInUser,
   signUpComedian,
   signUpVenueProducer,
@@ -58,6 +59,11 @@ export default function AuthPage() {
   const [venueProducerEmail, setVenueProducerEmail] = useState("");
   const [venueProducerPhone, setVenueProducerPhone] = useState("");
   const [venueProducerPassword, setVenueProducerPassword] = useState("");
+
+  // Set when an open session was ended because the account was deactivated.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("deactivated")) setError(DEACTIVATED_MESSAGE);
+  }, []);
 
   useEffect(() => {
     if (isAuthLoading || !user) {

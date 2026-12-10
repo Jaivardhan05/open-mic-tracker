@@ -6,15 +6,17 @@ import type { AdminBillRow } from "@repo/types";
 
 import CtaButton from "@/components/CtaButton";
 import ModalShell from "@/components/ModalShell";
+import AccountsPanel from "@/components/admin/payments/AccountsPanel";
 import AdminBillModal from "@/components/admin/payments/AdminBillModal";
 import VenueBillingList from "@/components/admin/payments/VenueBillingList";
 import { BILL_STATUS, reasonText } from "@/components/admin/payments/format";
+import PaymentHistoryList from "@/components/payments/PaymentHistoryList";
 import StatusBadge from "@/components/payments/StatusBadge";
 import { formatRupees } from "@/components/venue-dashboard/billing/format";
 import { useToast } from "@/context/ToastContext";
 import { useAdminBill, useAdminPayments } from "@/hooks/useAdminPayments";
 
-type Tab = "escalated" | "cleared" | "venues";
+type Tab = "escalated" | "cleared" | "history" | "venues" | "accounts";
 
 const EMPTY = "glass-panel rounded-2xl px-4 py-6 text-center font-[family-name:var(--font-cormorant)] text-xl italic text-zinc-400";
 
@@ -57,12 +59,16 @@ export default function AdminPaymentsPage() {
   const [tab, setTab] = useState<Tab>("escalated");
   const [openId, setOpenId] = useState<string | null>(null);
   const bill = useAdminBill(openId);
+  // Bumped when History is opened and after a bill action, so it re-reads behind what it shows.
+  const [version, setVersion] = useState(0);
   const { showToast } = useToast();
 
   const tabs: [Tab, string][] = [
     ["escalated", data ? `Escalated (${data.escalated.length})` : "Escalated"],
     ["cleared", "Cleared"],
+    ["history", "History"],
     ["venues", "Venues"],
+    ["accounts", "Accounts"],
   ];
 
   return (
@@ -75,13 +81,23 @@ export default function AdminPaymentsPage() {
       <section className="px-4 pt-6 md:px-6">
         <div className="flex flex-wrap gap-6">
           {tabs.map(([key, label]) => (
-            <CtaButton key={key} type="button" className="min-h-[44px]" active={tab === key} aria-pressed={tab === key} onClick={() => setTab(key)}>
+            <CtaButton
+              key={key}
+              type="button"
+              className="min-h-[44px]"
+              active={tab === key}
+              aria-pressed={tab === key}
+              onClick={() => {
+                setTab(key);
+                if (key === "history" && tab !== "history") setVersion((v) => v + 1);
+              }}
+            >
               {label}
             </CtaButton>
           ))}
         </div>
 
-        {error ? (
+        {error && tab !== "accounts" && tab !== "history" ? (
           <div className="glass-panel mt-4 flex flex-col items-start gap-3 rounded-2xl p-5">
             <p className="text-sm text-red-400">{error}</p>
             <CtaButton type="button" onClick={() => void refetch()}>
@@ -91,7 +107,15 @@ export default function AdminPaymentsPage() {
         ) : null}
 
         <div className="mt-4">
-          {!data ? (
+          {/* Always mounted, so it is ready before the tab is pressed. The venue picker fills in
+              once the venue list has loaded. */}
+          <div hidden={tab !== "history"}>
+            <PaymentHistoryList side="admin" venues={data?.venues.venues ?? []} version={version} onOpen={setOpenId} />
+          </div>
+          {tab === "history" ? null : tab === "accounts" ? (
+            // Looks accounts up itself, so it doesn't wait for the bill lists.
+            <AccountsPanel />
+          ) : !data ? (
             error ? null : <p className="text-sm text-zinc-500">Loading…</p>
           ) : tab === "escalated" ? (
             <BillList bills={data.escalated} empty="Nothing is escalated." onOpen={setOpenId} />
@@ -120,6 +144,7 @@ export default function AdminPaymentsPage() {
           onDone={(message) => {
             setOpenId(null);
             showToast(message);
+            setVersion((v) => v + 1);
             void refetch();
           }}
           onClose={() => setOpenId(null)}

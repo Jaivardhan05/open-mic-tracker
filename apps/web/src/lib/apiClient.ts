@@ -1,3 +1,4 @@
+import { clearCurrentUser } from "./auth";
 import { supabase } from "./supabaseClient";
 
 // Falls back to "" (relative URL) rather than "http://localhost:8080" so
@@ -24,7 +25,7 @@ export async function accessToken(): Promise<string> {
 export async function authorizedFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await accessToken();
 
-  return fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${API_URL}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -32,4 +33,17 @@ export async function authorizedFetch(path: string, init: RequestInit = {}): Pro
       ...init.headers,
     },
   });
+
+  if (res.status === 403) await signOutIfDeactivated(res.clone());
+  return res;
+}
+
+// The account was deactivated while this session was open: end it and say why.
+async function signOutIfDeactivated(res: Response): Promise<void> {
+  const body = (await res.json().catch(() => null)) as { code?: string } | null;
+  if (body?.code !== "account_deactivated") return;
+  // Local only: the server already refuses this session.
+  await supabase.auth.signOut({ scope: "local" });
+  clearCurrentUser();
+  window.location.assign("/auth?deactivated=1");
 }
