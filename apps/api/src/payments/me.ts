@@ -12,6 +12,7 @@ import {
   originalNumbers,
   revisionChanges,
 } from './billReads.js';
+import { billsWithQr } from './qr.js';
 import type {
   BillLineWarning,
   BillStatus,
@@ -120,6 +121,7 @@ function toView(
   warnings: Map<string, BillLineWarning>,
   roots: Map<string, string>,
   escalated: Set<string>,
+  withQr: Set<string>,
   now: Date,
 ): ComedianBillView {
   const needsAction = NEEDS_ACTION.includes(b.status);
@@ -143,6 +145,7 @@ function toView(
     payee_upi_id: b.payee_upi_snapshot,
     payee_name: b.payee_name_snapshot,
     utr_required: b.utr_required_snapshot,
+    has_qr: withQr.has(b.id),
     lines: lines.map((l) => ({
       id: l.id,
       show_date: l.show_date,
@@ -201,14 +204,15 @@ export function registerComedianBillingRoutes(app: Express, deps: MeDeps): void 
     const lines = await activeLines(rows.map((b) => b.id));
     if (!lines) return null;
     const unsettled = new Set(rows.filter((b) => UNSETTLED.includes(b.status)).map((b) => b.id));
-    const [warnings, roots, escalated] = await Promise.all([
+    const [warnings, roots, escalated, withQr] = await Promise.all([
       lineWarnings(supabaseAdmin, [...lines.values()].flat(), unsettled),
       originalNumbers(supabaseAdmin, rows),
       escalatedAmong(supabaseAdmin, [...unsettled]),
+      billsWithQr(supabaseAdmin, rows.filter((b) => NEEDS_ACTION.includes(b.status)).map((b) => b.id)),
     ]);
     if (!warnings || !roots || !escalated) return null;
     const now = new Date();
-    return rows.map((b) => toView(b, lines.get(b.id) ?? [], warnings, roots, escalated, now));
+    return rows.map((b) => toView(b, lines.get(b.id) ?? [], warnings, roots, escalated, withQr, now));
   }
 
   // ---- bills --------------------------------------------------------------------------------

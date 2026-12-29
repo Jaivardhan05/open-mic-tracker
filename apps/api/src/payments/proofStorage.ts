@@ -45,14 +45,14 @@ export async function perceptualHash(image: Buffer): Promise<string> {
   return bits.toString(16).padStart(16, '0');
 }
 
-/** Decodes the upload and writes a fresh JPEG: oriented, at most 2000 px a side, no metadata. */
-export async function reencodeImage(input: Buffer): Promise<{ data: Buffer; width: number; height: number }> {
+/** Decodes the upload and writes a fresh JPEG: oriented, at most `maxSide` px a side, no metadata. */
+export async function reencodeImage(input: Buffer, maxSide = MAX_SIDE): Promise<{ data: Buffer; width: number; height: number }> {
   if (!sniffImage(input)) throw new ImageError('unsupported_type');
   let out: { data: Buffer; info: { width: number; height: number } };
   try {
     out = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' })
       .rotate() // apply the EXIF orientation before the metadata is dropped
-      .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true })
+      .resize({ width: maxSide, height: maxSide, fit: 'inside', withoutEnlargement: true })
       .flatten({ background: '#ffffff' })
       .jpeg({ quality: JPEG_QUALITY })
       .toBuffer({ resolveWithObject: true });

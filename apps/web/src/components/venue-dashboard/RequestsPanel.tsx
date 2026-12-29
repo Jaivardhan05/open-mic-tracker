@@ -4,18 +4,12 @@ import { useState } from "react";
 
 import { useSpotRequests, type SpotRequestRow } from "@/hooks/useSpotRequests";
 import { IconClose } from "@/components/icons/NavIcons";
+import ComedianSocials from "@/components/ComedianSocials";
 import CtaButton from "@/components/CtaButton";
 import ExceptionForm from "@/components/payments/ExceptionForm";
 import { OWNER_DUES, sendDues } from "@/hooks/useDues";
 import SwapConfirmDialog from "./SwapConfirmDialog";
 import { formatDateTimeOrdinal, formatSpotDate, formatTime12h } from "@/lib/formatDate";
-import { safeHttpUrl, safeMailto } from "@/lib/safeLinks";
-import {
-  GmailIcon,
-  InstagramIcon,
-  XIcon,
-  YouTubeIcon,
-} from "@/components/profile/flashcards/BrandIcons";
 
 interface RequestsPanelProps {
   spotId: string;
@@ -68,13 +62,6 @@ function RequestCard({
 }) {
   const [message, setMessage] = useState("");
 
-  const socials = [
-    { key: "instagram", href: safeHttpUrl(request.comedian_instagram_url), Icon: InstagramIcon, label: "Instagram" },
-    { key: "x", href: safeHttpUrl(request.comedian_x_url), Icon: XIcon, label: "X" },
-    { key: "youtube", href: safeHttpUrl(request.comedian_youtube_url), Icon: YouTubeIcon, label: "YouTube" },
-    { key: "contact", href: safeMailto(request.comedian_contact_email), Icon: GmailIcon, label: "Email" },
-  ] as const;
-
   return (
     <div
       className="notch-entry rounded-xl py-3.5 pl-5 pr-3.5 shadow-[0_4px_14px_-4px_rgba(0,0,0,0.55)]"
@@ -89,31 +76,12 @@ function RequestCard({
       <p className="text-base font-bold tracking-tight text-white">
         {request.comedian_name ?? "Comedian"}
       </p>
-      <div className="mt-2 flex items-center gap-3">
-        {socials.map(({ key, href, Icon, label }) =>
-          href ? (
-            <a
-              key={key}
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={label}
-              className="flex h-7 w-7 items-center justify-center text-white transition-colors hover:text-[#38bdf8]"
-            >
-              <Icon className="h-4 w-4" />
-            </a>
-          ) : (
-            <span
-              key={key}
-              role="img"
-              aria-label={`${label} not linked`}
-              className="flex h-7 w-7 items-center justify-center text-zinc-700"
-            >
-              <Icon className="h-4 w-4" />
-            </span>
-          )
-        )}
-      </div>
+      <ComedianSocials
+        instagramUrl={request.comedian_instagram_url}
+        xUrl={request.comedian_x_url}
+        youtubeUrl={request.comedian_youtube_url}
+        contactEmail={request.comedian_contact_email}
+      />
       <p className="mt-1.5 text-[11px] uppercase tracking-wide text-zinc-500">
         Requested {formatDateTimeOrdinal(request.requested_at)}
       </p>
@@ -124,6 +92,9 @@ function RequestCard({
         <p className="mt-2 text-xs font-semibold" style={{ color: SWAP_ACCENT }}>
           Already accepted for {spotTypeLabel(blockedBy.spot_type)}. Accepting this will cancel that spot.
         </p>
+      ) : null}
+      {request.not_reserved ? (
+        <p className="mt-2 text-xs font-semibold text-[#F472B6]">Not on this show&apos;s list</p>
       ) : null}
       {onAction ? (
         <div
@@ -148,7 +119,7 @@ function RequestCard({
           ) : null}
           <CtaButton
             type="button"
-            disabled={disabled}
+            disabled={disabled || request.not_reserved}
             variant={variant === "danger" ? "danger" : "default"}
             className="min-h-[44px] w-full justify-center"
             onClick={() => onAction(message)}

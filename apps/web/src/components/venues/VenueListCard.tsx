@@ -1,6 +1,5 @@
 "use client";
 
-import Image from 'next/image';
 import Link from 'next/link';
 
 import type { Show, Venue } from '@repo/types';
@@ -8,6 +7,7 @@ import type { Show, Venue } from '@repo/types';
 import { enter } from '../../hooks/useVisible';
 import { formatTime12h } from '../../lib/formatTime';
 import { IconChevronRight, IconMapPin } from '../icons/NavIcons';
+import { PhotoCarousel } from './PhotoCarousel';
 import { SpotlightCard } from './SpotlightCard';
 
 interface VenueListCardProps {
@@ -28,28 +28,19 @@ export function VenueListCard({ venue, shows, index, visible }: VenueListCardPro
 
   const visibleShows = shows.slice(0, 3);
   const extraCount = shows.length - visibleShows.length;
+  const href = `/venues/${venue.id}`;
+  const photos = venue.photos?.length ? venue.photos : [`https://picsum.photos/seed/${venue.id}/600/400`];
 
   return (
-    <Link
-      href={`/venues/${venue.id}`}
-      className="group block spotlight-card-wrap"
-      style={enter(visible, Math.min(index, 10) * 50)}
-    >
+    <div className="group spotlight-card-wrap" style={enter(visible, Math.min(index, 10) * 50)}>
       <SpotlightCard className="rounded-2xl overflow-hidden">
         <div className="relative aspect-video">
-          <Image
-            src={venue.photos?.[0] ?? `https://picsum.photos/seed/${venue.id}/600/400`}
-            alt={venue.name}
-            fill
-            sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
-            unoptimized
-            className="object-cover"
-          />
+          <PhotoCarousel photos={photos} alt={venue.name} href={href} />
           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-black/0 pointer-events-none" />
 
           {shows.length > 0 && (
             <span
-              className="absolute top-3 right-3 px-2.5 py-1 text-xs font-bold text-white shadow-lg"
+              className="pointer-events-none absolute top-3 right-3 z-10 px-2.5 py-1 text-xs font-bold text-white shadow-lg"
               style={{
                 backgroundColor: '#0a0f2c',
                 clipPath: 'polygon(0 0, 100% 0, 100% 100%, 8px 100%, 0 calc(100% - 8px))',
@@ -60,7 +51,7 @@ export function VenueListCard({ venue, shows, index, visible }: VenueListCardPro
           )}
 
           <span
-            className="absolute bottom-3 left-3 px-2.5 py-1 text-xs font-semibold text-white shadow-lg"
+            className="pointer-events-none absolute bottom-3 left-3 z-10 px-2.5 py-1 text-xs font-semibold text-white shadow-lg"
             style={{
               backgroundColor: '#0a0f2c',
               clipPath: 'polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%)',
@@ -70,7 +61,7 @@ export function VenueListCard({ venue, shows, index, visible }: VenueListCardPro
           </span>
         </div>
 
-        <div className="p-4">
+        <Link href={href} className="block p-4">
           <h3 className="font-bold text-white text-lg mb-1 line-clamp-1">{venue.name}</h3>
 
           <p className="flex items-center gap-1 text-zinc-500 text-xs mb-3 line-clamp-1">
@@ -99,8 +90,8 @@ export function VenueListCard({ venue, shows, index, visible }: VenueListCardPro
             View details
             <IconChevronRight className="w-3 h-3" />
           </div>
-        </div>
+        </Link>
       </SpotlightCard>
-    </Link>
+    </div>
   );
 }

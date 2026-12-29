@@ -36,7 +36,7 @@ function Trash() {
 }
 
 // Photo URLs as an ordered list: up/down to reorder, the first is the cover
-// shown on /venues. URL-only (no uploads, no previews). Each row is checked
+// shown on /venues. The admin edits URLs (owners upload files); a valid URL gets a preview. Each row is checked
 // with the same rule the API enforces (photoUrlError), so what you see here is
 // what the server will accept.
 export default function PhotoUrlListEditor({ initial, onChange, disabled }: PhotoUrlListEditorProps) {
@@ -80,6 +80,11 @@ export default function PhotoUrlListEditor({ initial, onChange, disabled }: Phot
                 >
                   {i === 0 ? "Cover" : i + 1}
                 </span>
+                {problem ? null : (
+                  // A plain img: the preview needs no resizing or optimisation.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={trimmed} alt="" loading="lazy" className="mt-0.5 h-11 w-11 shrink-0 rounded-lg object-cover" />
+                )}
                 <input
                   type="url"
                   value={row.url}

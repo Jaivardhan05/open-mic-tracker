@@ -8,6 +8,9 @@ import type { EditShowInput } from "@/hooks/useVenueShows";
 import CtaButton from "@/components/CtaButton";
 import { IconClose } from "@/components/icons/NavIcons";
 import { useToast } from "@/context/ToastContext";
+import { saveReservedList, showListUrl, useReservedDraft } from "@/hooks/useReservedList";
+
+import ReservedDisclosure from "./reserved/ReservedDisclosure";
 
 import {
   DateTimeField,
@@ -26,6 +29,7 @@ interface EditShowFormProps {
   show: VenueShow;
   onSubmit: (showId: string, input: EditShowInput) => Promise<{ success: boolean; error?: string }>;
   onClose: () => void;
+  canSearch: boolean;
 }
 
 const BUSKING_COLOR = "#38BDF8";
@@ -36,7 +40,7 @@ const HOSTING_COLOR = "#FACC15";
 // Start/end time are not editable here (not part of the request) — styling
 // and modal shell are lifted from AddShowForm via SpotFormShared so this
 // never forks the panel/field/toggle look. See specs/venue-dashboard.md §9.4.
-export default function EditShowForm({ show, onSubmit, onClose }: EditShowFormProps) {
+export default function EditShowForm({ show, onSubmit, onClose, canSearch }: EditShowFormProps) {
   const { showToast } = useToast();
   const [date, setDate] = useState(show.date);
 
@@ -51,6 +55,18 @@ export default function EditShowForm({ show, onSubmit, onClose }: EditShowFormPr
   const [hosting, setHosting] = useState(Boolean(show.hosting));
   const [hostingChoice, setHostingChoice] = useState<PriceChoice>(initialPriceChoice(show.hosting?.price));
   const [hostingPrice, setHostingPrice] = useState(show.hosting?.price ? String(show.hosting.price) : "");
+
+  const [listOpen, setListOpen] = useState(false);
+  const reserved = useReservedDraft(listOpen ? showListUrl(show.id) : null);
+
+  // What the show's fields held when last saved. Saving a show notifies its comedians, so it is
+  // skipped when only the list changed.
+  const fields = JSON.stringify([
+    date, buskingSpots, buskingChoice, buskingPrice,
+    nonBuskingSpots, nonBuskingChoice, nonBuskingPrice,
+    hosting, hostingChoice, hostingPrice,
+  ]);
+  const [savedFields, setSavedFields] = useState(fields);
 
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -97,18 +113,30 @@ export default function EditShowForm({ show, onSubmit, onClose }: EditShowFormPr
     }
 
     setIsSubmitting(true);
-    const result = await onSubmit(show.id, {
-      date,
-      busking: { spots: busking, price: buskingResolved.value },
-      non_busking: { spots: nonBusking, price: nonBuskingResolved.value },
-      hosting: { enabled: hosting, price: hostingResolved.value },
-    });
-    setIsSubmitting(false);
-
-    if (!result.success) {
-      setError(result.error ?? "Failed to update show");
-      return;
+    const listOnly = reserved.change !== null && fields === savedFields;
+    if (!listOnly) {
+      const result = await onSubmit(show.id, {
+        date,
+        busking: { spots: busking, price: buskingResolved.value },
+        non_busking: { spots: nonBusking, price: nonBuskingResolved.value },
+        hosting: { enabled: hosting, price: hostingResolved.value },
+      });
+      if (!result.success) {
+        setIsSubmitting(false);
+        setError(result.error ?? "Failed to update show");
+        return;
+      }
+      setSavedFields(fields);
     }
+    if (reserved.change) {
+      const result = await saveReservedList(showListUrl(show.id), reserved.change);
+      if (!result.success) {
+        setIsSubmitting(false);
+        setError(`${listOnly ? "" : "The show was saved, but the list wasn't. "}${result.error ?? ""}`);
+        return;
+      }
+    }
+    setIsSubmitting(false);
 
     showToast("Changes saved successfully!");
     onClose();
@@ -197,6 +225,15 @@ export default function EditShowForm({ show, onSubmit, onClose }: EditShowFormPr
             </>
           ) : null}
         </div>
+
+        <ReservedDisclosure
+          open={listOpen}
+          onOpen={() => setListOpen(true)}
+          draft={reserved}
+          canSearch={canSearch}
+          disabled={isSubmitting}
+          note="Changes apply to this show only."
+        />
 
         {error ? <p className="text-sm text-red-400">{error}</p> : null}
 

@@ -343,6 +343,10 @@ export function registerAdminBillingRoutes(app: Express, deps: AdminDeps): void 
     if (owners.error) return fail500(res, 'owners', owners.error);
     const ownerName = new Map((owners.data ?? []).map((u) => [u.id as string, u.name as string]));
     const setting = new Map((settings.data ?? []).map((s) => [s.venue_id as string, s]));
+    // For the "Payment QR" button only, so a failure just hides it.
+    const qrs = await supabaseAdmin.from('venue_payment_qrs').select('venue_id').is('blocked_at', null);
+    if (qrs.error) console.error('[admin-payments] qr list:', qrs.error.message);
+    const withQr = new Set((qrs.data ?? []).map((q) => q.venue_id as string));
     const unlocked = new Map((unlocks.data ?? []).map((u) => [u.venue_id as string, u.billable_from as string]));
     const nudged = new Map<string, string>();
     for (const n of nudges.data ?? []) if (!nudged.has(n.venue_id as string)) nudged.set(n.venue_id as string, n.created_at as string);
@@ -382,6 +386,7 @@ export function registerAdminBillingRoutes(app: Express, deps: AdminDeps): void 
         suspended: v.is_suspended as boolean,
         enabled: !!s?.enabled,
         payee_set: !!(s?.payee_upi_id && s.payee_confirmed_at),
+        has_qr: withQr.has(v.id as string),
         blocked_reason: sum && !sum.enabled ? (sum.reason ?? null) : null,
         spots: live?.spots ?? 0,
         comedians: live?.comedians ?? 0,

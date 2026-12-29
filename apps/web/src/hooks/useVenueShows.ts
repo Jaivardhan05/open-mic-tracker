@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import type { VenueShow } from "@repo/types";
+import type { VenueShow, ReservedListChange } from "@repo/types";
 
 import { authorizedFetch } from "@/lib/apiClient";
 
@@ -21,6 +21,8 @@ export interface NewShowInput {
   busking: PoolInput;
   non_busking: PoolInput;
   hosting: { enabled: boolean; price: number | null };
+  /** Saved as the venue's list together with publishing. Omitted when unchanged. */
+  reserved?: ReservedListChange;
 }
 
 export interface EditShowInput {
@@ -82,7 +84,7 @@ export function useVenueShows() {
     async (input: NewShowInput) => {
       const res = await authorizedFetch("/api/venue-shows", {
         method: "POST",
-        body: JSON.stringify(toRequestBody(input)),
+        body: JSON.stringify({ ...toRequestBody(input), reserved: input.reserved }),
       });
       const result = await res.json().catch(() => ({}));
       if (!res.ok || !result.success) {

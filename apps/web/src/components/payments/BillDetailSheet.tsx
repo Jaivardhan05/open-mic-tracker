@@ -15,6 +15,7 @@ import ModalShell from "@/components/ModalShell";
 
 import BillLines from "./BillLines";
 import CopyButton from "./CopyButton";
+import PaymentQr from "./PaymentQr";
 import MessageThread from "./MessageThread";
 import ReviewPanel from "./ReviewPanel";
 import RevisionChanges from "./RevisionChanges";
@@ -97,6 +98,7 @@ export default function BillDetailSheet({ bill, thread, submissions = [], change
             </p>
             <CopyButton text={bill.payee_upi_id} label="Copy UPI ID" />
           </div>
+          {bill.needs_action && bill.has_qr ? <PaymentQr billId={bill.id} /> : null}
           <p className="mt-2 text-xs text-zinc-500">
             {bill.utr_required
               ? "This venue needs the 12-digit payment reference (UTR) when you submit your payment."

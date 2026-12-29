@@ -73,6 +73,19 @@ const MESSAGES: Record<string, string> = {
   invalid_name: "Enter the name the UPI account is registered under.",
   invalid_due_days: "Due days must be a whole number from 3 to 14.",
   not_found: "That could not be found. Refresh and try again.",
+  unsupported_type: "Use a PNG, JPEG or WebP image.",
+  bad_image: "That image couldn't be read. Try another file.",
+  image_too_large: "That image is too large. Use a smaller one.",
+  file_too_large: "The file is over 5 MB.",
+  qr_unreadable: "No QR code could be read from that image. Upload a clear, uncropped one.",
+  qr_multiple: "That image has more than one QR code. Upload only your payment QR.",
+  qr_not_upi: "That QR code is not a UPI payment code.",
+  qr_wrong_upi: "That QR pays a different UPI ID from the one saved here.",
+  qr_fixed_amount: "That QR has a fixed amount. Upload one without an amount.",
+  qr_not_configured: "QR upload isn't set up on the server yet.",
+  no_qr: "There is no QR to remove.",
+  invalid_reason: "Add a reason (at least 3 characters).",
+  rate_limited: "Too many tries. Wait a while and try again.",
 };
 
 export function billingErrorMessage(code: string | undefined): string {

@@ -19,6 +19,8 @@ export interface SpotRequestRow {
   decided_at: string | null;
   /** Comedian is already accepted for this spot elsewhere in the same show; accepting is a swap. */
   blocked_by?: { request_id: string; spot_type: string } | null;
+  /** Pending or waitlisted, and off this show's reserved list: it cannot be accepted. */
+  not_reserved?: boolean;
 }
 
 export interface AcceptResult {

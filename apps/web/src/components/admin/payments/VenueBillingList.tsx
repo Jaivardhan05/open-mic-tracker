@@ -13,6 +13,7 @@ import { adminDues } from "@/hooks/useDues";
 import { remindOwner, setVenueBilling, unlockSpots, type AdminActionResult } from "@/hooks/useAdminPayments";
 
 import { instant } from "./format";
+import PaymentQrDialog from "./PaymentQrDialog";
 
 const INPUT =
   "mt-1 min-h-[44px] w-full rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-sm text-white outline-none focus:border-[#38bdf8]/70 disabled:opacity-50";
@@ -35,6 +36,7 @@ interface VenueBillingListProps {
 export default function VenueBillingList({ data, onChanged }: VenueBillingListProps) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [duesVenue, setDuesVenue] = useState<AdminBillingVenue | null>(null);
+  const [qrVenue, setQrVenue] = useState<AdminBillingVenue | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -113,6 +115,11 @@ export default function VenueBillingList({ data, onChanged }: VenueBillingListPr
                   Dues block
                 </CtaButton>
               ) : null}
+              {v.has_qr ? (
+                <CtaButton type="button" className="min-h-[44px]" onClick={() => setQrVenue(v)}>
+                  Payment QR
+                </CtaButton>
+              ) : null}
             </div>
             {errors[v.venue_id] ? (
               <p role="alert" className="text-sm text-red-400">
@@ -129,6 +136,19 @@ export default function VenueBillingList({ data, onChanged }: VenueBillingListPr
             <DuesManager base={adminDues(duesVenue.venue_id)} admin />
           </div>
         </ModalShell>
+      ) : null}
+
+      {qrVenue ? (
+        <PaymentQrDialog
+          key={qrVenue.venue_id}
+          venueId={qrVenue.venue_id}
+          venueName={qrVenue.name}
+          onClose={() => setQrVenue(null)}
+          onRemoved={() => {
+            setQrVenue(null);
+            onChanged(`Payment QR removed for ${qrVenue.name}.`);
+          }}
+        />
       ) : null}
 
       {dialog ? (

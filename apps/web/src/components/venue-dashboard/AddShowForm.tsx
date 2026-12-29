@@ -5,6 +5,9 @@ import { useState } from "react";
 import type { NewShowInput } from "@/hooks/useVenueShows";
 import CtaButton from "@/components/CtaButton";
 import { IconClose } from "@/components/icons/NavIcons";
+import { useReservedDraft, VENUE_LIST_URL } from "@/hooks/useReservedList";
+
+import ReservedDisclosure from "./reserved/ReservedDisclosure";
 
 import {
   DateTimeField,
@@ -21,6 +24,7 @@ import {
 interface AddShowFormProps {
   onSubmit: (input: NewShowInput) => Promise<{ success: boolean; error?: string }>;
   onClose: () => void;
+  canSearch: boolean;
 }
 
 // Colors match /venues/[id]'s existing busking/non-busking spot_type colors
@@ -29,7 +33,9 @@ const BUSKING_COLOR = "#38BDF8";
 const NON_BUSKING_COLOR = "#F472B6";
 const HOSTING_COLOR = "#FACC15";
 
-export default function AddShowForm({ onSubmit, onClose }: AddShowFormProps) {
+export default function AddShowForm({ onSubmit, onClose, canSearch }: AddShowFormProps) {
+  const [listOpen, setListOpen] = useState(false);
+  const reserved = useReservedDraft(listOpen ? VENUE_LIST_URL : null);
   const [date, setDate] = useState("");
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
@@ -98,6 +104,7 @@ export default function AddShowForm({ onSubmit, onClose }: AddShowFormProps) {
       busking: { spots: busking, price: buskingResolved.value },
       non_busking: { spots: nonBusking, price: nonBuskingResolved.value },
       hosting: { enabled: hosting, price: hostingResolved.value },
+      reserved: reserved.change ?? undefined,
     });
     setIsSubmitting(false);
 
@@ -197,6 +204,15 @@ export default function AddShowForm({ onSubmit, onClose }: AddShowFormProps) {
             </>
           ) : null}
         </div>
+
+        <ReservedDisclosure
+          open={listOpen}
+          onOpen={() => setListOpen(true)}
+          draft={reserved}
+          canSearch={canSearch}
+          disabled={isSubmitting}
+          note="Saved for this show and shows you publish later. Shows already published keep their lists."
+        />
 
         {error ? <p className="text-sm text-red-400">{error}</p> : null}
 

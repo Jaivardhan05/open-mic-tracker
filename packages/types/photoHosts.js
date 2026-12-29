@@ -7,7 +7,7 @@
 // break pages for every comedian. next.config.js builds its remotePatterns
 // from PHOTO_HOSTS below, so the two cannot drift.
 
-export const PHOTO_MAX_COUNT = 8;
+export const PHOTO_MAX_COUNT = 5;
 export const PHOTO_URL_MAX_LENGTH = 2048;
 
 export const PHOTO_HOSTS = [

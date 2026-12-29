@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import type { AdminVenueDetail } from "@repo/types";
+import { PHOTO_MAX_COUNT } from "@repo/types/photoHosts.js";
 
 import CtaButton from "@/components/CtaButton";
 import type { AdminVenueChanges } from "@/hooks/useAdminVenue";
@@ -98,7 +99,7 @@ export default function VenueProfilePanel({ venue, onSave, onDirtyChange }: Venu
         </div>
 
         <div className="md:col-span-2">
-          <Field label={`Photos (${venue.photos.length}/8)`}>
+          <Field label={`Photos (${venue.photos.length}/${PHOTO_MAX_COUNT})`}>
             {venue.photos.length === 0 ? (
               <NotSet />
             ) : (

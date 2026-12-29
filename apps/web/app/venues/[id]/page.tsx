@@ -15,6 +15,7 @@ import { SpotlightCard } from '../../../src/components/venues/SpotlightCard';
 import { VenueSocialLinks } from '../../../src/components/venues/VenueSocialLinks';
 import { DuesNotice } from '../../../src/components/venues/DuesNotice';
 import { useMyDuesStatus } from '../../../src/hooks/useDues';
+import { useReservedBlocked } from '../../../src/hooks/useReservedList';
 import { useMySpotRequests } from '../../../src/hooks/useMySpotRequests';
 import { describeCutoff, shortCutoff } from '../../../src/lib/cancelWindow';
 import { formatDateOrdinal } from '../../../src/lib/formatDate';
@@ -56,6 +57,7 @@ export default function VenueDetailPage() {
   const [applyError, setApplyError] = useState('');
   const { status: dues, reload: reloadDues } = useMyDuesStatus(user?.role === 'comedian' ? id : null);
   const blocked = dues?.blocked === true;
+  const reserved = useReservedBlocked(user?.role === 'comedian' ? id : null);
 
   useEffect(() => {
     if (!isAuthLoading && !user) {
@@ -105,6 +107,7 @@ export default function VenueDetailPage() {
       setApplyError(result.error ?? 'Failed to apply to spot');
       // The refusal may be a bill that became overdue since the page was opened.
       void reloadDues();
+      reserved.reload();
     }
     setApplyingSpotId(null);
   }
@@ -224,6 +227,10 @@ export default function VenueDetailPage() {
                           {existingRequest ? (
                             <span className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-zinc-600 text-zinc-400">
                               {SPOT_REQUEST_STATUS_LABEL[existingRequest.status] ?? existingRequest.status}
+                            </span>
+                          ) : !blocked && reserved.blocked.has(spot.id) ? (
+                            <span className="text-right text-xs font-semibold text-zinc-400">
+                              You cannot apply for these yet
                             </span>
                           ) : (
                             <CtaButton

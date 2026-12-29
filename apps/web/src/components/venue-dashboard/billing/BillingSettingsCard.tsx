@@ -8,6 +8,8 @@ import CtaButton from "@/components/CtaButton";
 
 import type { BillingActionResult } from "@/hooks/useOwnerBilling";
 
+import PaymentQrSettings from "./PaymentQrSettings";
+
 interface BillingSettingsCardProps {
   settings: OwnerBillingSettingsView;
   onSavePayee: (upiId: string, payeeName: string) => Promise<BillingActionResult>;
@@ -78,7 +80,7 @@ export default function BillingSettingsCard({
               <span className="font-bold text-white">{settings.payee_upi_id}</span>
               {settings.payee_name ? ` (${settings.payee_name})` : ""}
             </p>
-            <p className="mt-1 text-xs text-zinc-500">Bills you have already sent keep the details they were sent with.</p>
+            <p className="mt-1 text-xs text-zinc-500">Bills you have already sent keep the details they were sent with. Changing the UPI ID removes your QR.</p>
             <div className="mt-2">
               <CtaButton type="button" onClick={() => setEditing(true)}>
                 Change
@@ -132,6 +134,13 @@ export default function BillingSettingsCard({
           </div>
         )}
       </div>
+
+      {/* Keyed by the UPI ID: changing it removes the QR, so it is read again. */}
+      <PaymentQrSettings
+        key={settings.payee_upi_id ?? ""}
+        upiId={editing ? null : settings.payee_upi_id}
+        onSaved={onSaved}
+      />
 
       <div>
         <h3 className="font-[family-name:var(--font-bebas)] text-xl uppercase tracking-[0.05em] text-white">Payment reference (UTR)</h3>

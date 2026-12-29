@@ -21,6 +21,8 @@ import RequestsPanel from "./RequestsPanel";
 import VenueDetailsModal, { type VenueDetailsMode } from "./VenueDetailsModal";
 import VenueShowsListSection from "./VenueShowsListSection";
 import VenueNoticesSection from "./VenueNoticesSection";
+import VenuePhotosSection from "./VenuePhotosSection";
+import ReservedSection from "./reserved/ReservedSection";
 import VenueStatusSection from "./VenueStatusSection";
 
 interface VenueProducerDashboardProps {
@@ -37,6 +39,7 @@ export default function VenueProducerDashboard({ user }: VenueProducerDashboardP
   const { updateUser } = useAuth();
   const { showToast } = useToast();
   const [detailsMode, setDetailsMode] = useState<VenueDetailsMode | null>(null);
+  const [listVersion, setListVersion] = useState(0);
 
   // Cosmetic only: the server rejects show creation for a venue that cannot
   // operate regardless. Stays enabled until the status has loaded.
@@ -50,6 +53,8 @@ export default function VenueProducerDashboard({ user }: VenueProducerDashboardP
       .flatMap((s) => [s.busking, s.non_busking, s.hosting])
       .find((pool): pool is Spot => pool?.id === requestsSpotId) ?? null;
   const editShowTarget = shows.find((s) => s.id === editShowId) ?? null;
+  // Cosmetic only, like addDisabled: the server refuses search and adds for an unapproved venue.
+  const canSearch = status === null || status.can_operate;
 
   return (
     <>
@@ -83,7 +88,15 @@ export default function VenueProducerDashboard({ user }: VenueProducerDashboardP
         ) : null}
       </section>
 
+      <ReservedSection
+        key={listVersion}
+        canSearch={canSearch}
+        onSaved={() => showToast("Reserved list saved.")}
+      />
+
       <VenueNoticesSection />
+
+      <VenuePhotosSection />
 
       <BillingSection />
 
@@ -96,11 +109,25 @@ export default function VenueProducerDashboard({ user }: VenueProducerDashboardP
       />
 
       {showAddForm ? (
-        <AddShowForm onSubmit={createShow} onClose={() => setShowAddForm(false)} />
+        <AddShowForm
+          onSubmit={async (input) => {
+            const result = await createShow(input);
+            // The dashboard card re-reads the list this show may have changed.
+            if (result.success && input.reserved) setListVersion((v) => v + 1);
+            return result;
+          }}
+          onClose={() => setShowAddForm(false)}
+          canSearch={canSearch}
+        />
       ) : null}
 
       {editShowTarget ? (
-        <EditShowForm show={editShowTarget} onSubmit={editShow} onClose={() => setEditShowId(null)} />
+        <EditShowForm
+          show={editShowTarget}
+          onSubmit={editShow}
+          onClose={() => setEditShowId(null)}
+          canSearch={canSearch}
+        />
       ) : null}
 
       {requestsSpot ? (

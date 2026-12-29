@@ -17,8 +17,11 @@ import { registerBillReviewRoutes } from './payments/review.js';
 import { registerAdminBillingRoutes } from './payments/admin.js';
 import { registerDuesRoutes } from './payments/dues.js';
 import { registerAdminAccountRoutes } from './payments/accounts.js';
+import { answerReservedFailure, parseReservedChange, registerReservedRoutes, type ReservedChange } from './reserved.js';
 import { createProofStorage } from './payments/proofStorage.js';
 import { createBillingLimits } from './payments/rateLimits.js';
+import { registerAdminPaymentQrRoutes, registerPaymentQrRoutes } from './payments/qr.js';
+import { registerVenuePhotoRoutes, removeDroppedPhotos } from './venuePhotos.js';
 
 interface AuthedRequest extends Request {
   userId?: string;
@@ -1057,7 +1060,7 @@ app.patch('/api/admin/manage/venues/:id', async (req: AuthedRequest, res: Respon
 
   const { data: current, error: currentError } = await supabaseAdmin
     .from('venues')
-    .select('city')
+    .select('city, photos')
     .eq('id', id)
     .maybeSingle();
   if (currentError) {
@@ -1091,6 +1094,11 @@ app.patch('/api/admin/manage/venues/:id', async (req: AuthedRequest, res: Respon
   if (!updated) {
     res.status(404).json({ error: 'Venue not found' });
     return;
+  }
+
+  // Files of uploaded photos the admin took off the list are deleted.
+  if (validated.updates.photos) {
+    await removeDroppedPhotos(supabaseAdmin, id, current.photos ?? [], validated.updates.photos);
   }
 
   const result = await loadAdminVenueDetail(id);
@@ -1375,23 +1383,6 @@ app.post('/api/bookings/:id/decline', requireUser, async (req: AuthedRequest, re
   res.status(200).json(data);
 });
 
-// Test/seed helper: simulates a venue producer confirming a booking.
-// No venue-dashboard UI wires this yet — see specs/dashboard-spec.md.
-app.post('/api/bookings/:id/confirm', async (req: Request, res: Response) => {
-  const { id } = req.params;
-
-  const { data, error } = await supabaseAdmin.rpc('venue_confirm_booking', {
-    p_booking_id: id,
-  });
-
-  if (error) {
-    res.status(500).json({ error: error.message });
-    return;
-  }
-
-  res.status(200).json(data);
-});
-
 const SPOT_SELECT =
   'id, venue_producer_id, date, start_time, end_time, spot_type, total_spots, available_spots, price, is_cancelled, cancellation_message, created_at';
 
@@ -1641,7 +1632,18 @@ app.post('/api/venue-shows', requireUser, requireRole('venue_producer'), async (
     return;
   }
 
-  const { data, error } = await supabaseAdmin.rpc('create_show', {
+  // Optional: save the venue's reserved list and publish the show, or neither (migration 039).
+  let reserved: ReservedChange | null = null;
+  if (body.reserved !== undefined) {
+    const parsed = parseReservedChange(body.reserved);
+    if ('error' in parsed) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    reserved = parsed.change;
+  }
+
+  const showArgs = {
     p_venue_producer_id: userId,
     p_date: date,
     p_start_time: start_time,
@@ -1652,12 +1654,19 @@ app.post('/api/venue-shows', requireUser, requireRole('venue_producer'), async (
     p_non_busking_price: pools.nonBuskingPrice,
     p_hosting: pools.hosting,
     p_hosting_price: pools.hostingPrice,
-  });
+  };
+  const { data, error } = reserved
+    ? await supabaseAdmin.rpc('create_show_reserved', {
+        ...showArgs, p_allow_all: reserved.allowAll, p_keep: reserved.keep, p_add: reserved.add,
+      })
+    : await supabaseAdmin.rpc('create_show', showArgs);
 
   if (error) {
     res.status(500).json({ error: error.message });
     return;
   }
+  // A refused list carries a code; a refused show carries only its message.
+  if (data?.code && answerReservedFailure(res, data)) return;
   if (!data?.success) {
     res.status(400).json({ error: data?.error ?? 'Failed to create show' });
     return;
@@ -1848,8 +1857,30 @@ app.get('/api/spots/:id/requests', requireUser, requireRole('venue_producer'), a
     );
   }
 
+  // Waiting requests that cannot be accepted because the comedian is off this show's reserved
+  // list (migration 039). Cosmetic: the accept itself is checked in SQL.
+  const offList = new Set<string>();
+  if (spot.spot_type !== 'busking' && waitingRows.length > 0) {
+    const showId = waitingRows[0].show_id;
+    const [access, listed] = await Promise.all([
+      supabaseAdmin.from('show_access').select('allow_all').eq('show_id', showId).maybeSingle(),
+      supabaseAdmin.from('show_reserved_comedians').select('comedian_id').eq('show_id', showId),
+    ]);
+    if (access.error || listed.error) {
+      res.status(500).json({ error: (access.error ?? listed.error)?.message });
+      return;
+    }
+    if (access.data && !access.data.allow_all) {
+      const allowed = new Set((listed.data ?? []).map((l) => l.comedian_id));
+      waitingRows.forEach((r) => {
+        if (!allowed.has(r.comedian_id)) offList.add(r.id);
+      });
+    }
+  }
+
   const enriched = (requests ?? []).map(({ show_id: _showId, ...r }) => ({
     ...r,
+    not_reserved: offList.has(r.id),
     blocked_by:
       r.status === 'pending' || r.status === 'waitlisted' ? (blockedBy[r.comedian_id] ?? null) : null,
     comedian_name: comedianInfo[r.comedian_id]?.name,
@@ -2044,10 +2075,16 @@ registerBillReviewRoutes(app, { requireUser, requireRole, supabaseAdmin, limits:
 // Admin payment routes (/api/admin/payments/*): below the /api/admin guard above, which authorises them.
 const proofStorage = createProofStorage(supabaseAdmin);
 registerAdminBillingRoutes(app, { supabaseAdmin, storage: proofStorage, limits: billingLimits });
+// The venue's payment QR: /api/owner/billing/qr, /api/me/bills/:id/qr, /api/admin/payments/venues/:id/qr
+registerPaymentQrRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
+registerVenuePhotoRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
+registerAdminPaymentQrRoutes(app, { supabaseAdmin, limits: billingLimits });
 // Admin account routes (Step 10): /api/admin/accounts/* and /api/admin/dues-overrides, under the same guard.
 registerAdminAccountRoutes(app, { supabaseAdmin, limits: billingLimits });
 // Dues block (Step 9): /api/owner/billing/dues and /api/me/dues-status
 registerDuesRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
+// Reserved comedians: /api/owner/reserved* and /api/me/reserved/*
+registerReservedRoutes(app, { requireUser, requireRole, supabaseAdmin });
 // Payment submission (Step 5): POST /api/me/bills/:id/submit and GET /api/billing/files/:fileId/url
 registerPaymentSubmissionRoutes(app, {
   requireUser,

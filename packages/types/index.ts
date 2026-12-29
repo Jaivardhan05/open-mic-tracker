@@ -881,6 +881,8 @@ export interface ComedianBillView {
   payee_upi_id: string | null;
   payee_name: string | null;
   utr_required: boolean;
+  /** A QR can be shown for this bill (only while it can be paid). Fetch it from /api/me/bills/:id/qr. */
+  has_qr?: boolean;
   lines: ComedianBillLineView[];
   /** Whole days until the due date (negative once overdue). Computed by the server. */
   days_left: number | null;
@@ -1087,6 +1089,8 @@ export interface AdminBillingVenue {
   suspended: boolean;
   enabled: boolean;
   payee_set: boolean;
+  /** The venue has a payment QR an admin can look at or remove. */
+  has_qr: boolean;
   /** Why nothing can be billed although the venue is switched on. */
   blocked_reason: string | null;
   spots: number;
@@ -1182,4 +1186,60 @@ export interface AdminAccountSearch {
   results: AdminAccountMatch[];
   /** True when there are more matches than were returned. */
   more: boolean;
+}
+
+/** A comedian on a reserved list, as the venue owner sees them. */
+export interface ReservedComedian {
+  comedian_id: string;
+  name: string;
+  email: string;
+  instagram_url: string | null;
+  x_url: string | null;
+  youtube_url: string | null;
+  contact_email: string | null;
+}
+
+/** GET /api/owner/reserved (the venue) and /api/owner/reserved/shows/:id (one show). */
+export interface ReservedList {
+  allow_all: boolean;
+  people: ReservedComedian[];
+}
+
+/** PUT body for a list, and `reserved` on POST /api/venue-shows. keep and add go together. */
+export interface ReservedListChange {
+  allow_all?: boolean;
+  /** Ids of comedians already on a list who stay on it. */
+  keep?: string[];
+  /** Email addresses to add, exactly as typed. */
+  add?: string[];
+}
+
+/** POST /api/owner/reserved/search */
+export interface ReservedSearchResult {
+  match: ReservedComedian | null;
+}
+
+/** GET /api/me/reserved/venues/:id */
+export interface ReservedBlockedSpots {
+  blocked_spot_ids: string[];
+}
+
+// ---- the venue's payment QR (migration 040) --------------------------------
+
+export interface OwnerPaymentQr {
+  /** False when the server has no bucket set up. */
+  configured: boolean;
+  qr: { url: string | null; uploaded_at: string } | null;
+}
+
+export interface AdminPaymentQr {
+  qr: { url: string | null; upi_id: string; uploaded_at: string; current: boolean } | null;
+}
+
+/** The owner's venue photos: the display order, the first is the cover. */
+export interface OwnerVenuePhotos {
+  configured: boolean;
+  suspended: boolean;
+  max: number;
+  photos: string[];
 }
