@@ -25,6 +25,8 @@ const nextConfig = {
     remotePatterns: photoRemotePatterns(),
   },
   experimental: {
+    // Dev only: with the debug channel on, a page restored by Back never hydrates and stays on "Loading...".
+    reactDebugChannel: false,
     // The /api proxy below keeps only this much of a request body (10 MB unless set), cutting off
     // larger uploads. A payment proof is up to 3 images of 5 MB each, plus the form fields.
     proxyClientMaxBodySize: '17mb',
