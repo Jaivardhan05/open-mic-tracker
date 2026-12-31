@@ -6,7 +6,7 @@ import type { OwnerVenuePhotos } from "@repo/types";
 
 import CtaButton from "@/components/CtaButton";
 import { useToast } from "@/context/ToastContext";
-import { API_URL, accessToken, authorizedFetch } from "@/lib/apiClient";
+import { authorizedFetch } from "@/lib/apiClient";
 
 const URL_PATH = "/api/owner/venue/photos";
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -89,12 +89,7 @@ export default function VenuePhotosSection() {
     void send(async () => {
       const form = new FormData();
       form.append("file", file);
-      // No Content-Type here: the browser sets the multipart boundary itself.
-      return fetch(`${API_URL}${URL_PATH}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${await accessToken()}` },
-        body: form,
-      });
+      return authorizedFetch(URL_PATH, { method: "POST", body: form });
     }, "Photo added.");
   }
 

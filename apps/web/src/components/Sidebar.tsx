@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 
+import { useLoginPrompt } from "./LoginPrompt";
 import { useAuth } from "../context/AuthContext";
+import { loginPath } from "../lib/returnTo";
 import {
   IconHome,
   IconVenues,
@@ -42,7 +44,9 @@ const EXPANDED_W = "14rem";
 const COLLAPSED_W = "4.5rem";
 
 export default function Sidebar({ onFilter }: SidebarProps) {
-  const { logout } = useAuth();
+  const { user, isLoading, logout } = useAuth();
+  const askToLogIn = useLoginPrompt();
+  const visitor = !isLoading && !user;
   const router = useRouter();
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
@@ -62,6 +66,10 @@ export default function Sidebar({ onFilter }: SidebarProps) {
 
   function handleEntryClick(entry: NavEntry) {
     if (entry.href) {
+      if (visitor && entry.href === "/home") {
+        askToLogIn(entry.href);
+        return;
+      }
       router.push(entry.href);
       return;
     }
@@ -149,15 +157,21 @@ export default function Sidebar({ onFilter }: SidebarProps) {
         <button
           type="button"
           onClick={async () => {
+            if (visitor) {
+              router.push(loginPath());
+              return;
+            }
             await logout();
             router.push("/auth");
           }}
-          className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-red-400 motion-safe:transition-all motion-safe:duration-150 motion-safe:active:scale-[0.97] hover:bg-red-900/20 hover:text-red-300 ${
+          className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left text-sm motion-safe:transition-all motion-safe:duration-150 motion-safe:active:scale-[0.97] ${
+            visitor ? "text-[#38bdf8] hover:bg-white/5 hover:text-[#7dd3fc]" : "text-red-400 hover:bg-red-900/20 hover:text-red-300"
+          } ${
             collapsed ? "justify-center" : ""
           }`}
         >
           <IconLogout className="h-4 w-4 shrink-0" />
-          {!collapsed && <span>Log Out</span>}
+          {!collapsed && <span>{visitor ? "Log In" : "Log Out"}</span>}
         </button>
       </div>
     </aside>

@@ -7,6 +7,8 @@ import type { SpotRequest } from "@repo/types";
 import { authorizedFetch } from "@/lib/apiClient";
 
 interface UseMySpotRequestsOptions {
+  /** False for a visitor without an account: nothing is asked. */
+  enabled?: boolean;
   /**
    * Refetch when the tab becomes visible or the window regains focus, so changes
    * the venue owner makes (accept, swap, cancel) show up without a reload.
@@ -17,7 +19,7 @@ interface UseMySpotRequestsOptions {
 // Visibility and focus usually fire together on a tab switch.
 const FOCUS_REFETCH_MIN_INTERVAL_MS = 2000;
 
-export function useMySpotRequests({ refreshOnFocus = false }: UseMySpotRequestsOptions = {}) {
+export function useMySpotRequests({ refreshOnFocus = false, enabled = true }: UseMySpotRequestsOptions = {}) {
   const [spotRequests, setSpotRequests] = useState<SpotRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -53,6 +55,11 @@ export function useMySpotRequests({ refreshOnFocus = false }: UseMySpotRequestsO
 
   useEffect(() => {
     let cancelled = false;
+    if (!enabled) {
+      setSpotRequests([]);
+      setIsLoading(false);
+      return;
+    }
 
     async function load() {
       try {
@@ -72,7 +79,7 @@ export function useMySpotRequests({ refreshOnFocus = false }: UseMySpotRequestsO
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled]);
 
   const applyToSpot = useCallback(
     async (spotId: string) => {

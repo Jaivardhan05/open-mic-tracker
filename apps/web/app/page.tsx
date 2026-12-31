@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
 import { useAuth } from "../src/context/AuthContext";
+import { hasEndReason } from "../src/lib/session";
 
 export default function RootPage() {
   const { user, isLoading } = useAuth();
@@ -15,7 +16,8 @@ export default function RootPage() {
     }
 
     if (!user) {
-      router.push("/auth");
+      // A visitor browses; a session that just ended goes to the login page to say why.
+      router.push(hasEndReason() ? "/auth" : "/venues");
       return;
     }
 

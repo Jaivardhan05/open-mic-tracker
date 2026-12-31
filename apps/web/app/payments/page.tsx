@@ -7,20 +7,19 @@ import Navbar from "@/components/Navbar";
 import Sidebar from "@/components/Sidebar";
 import ComedianPayments from "@/components/payments/ComedianPayments";
 import OwnerPayments from "@/components/venue-dashboard/billing/OwnerPayments";
-import { useAuth } from "@/context/AuthContext";
+import { useRequireAuth } from "@/hooks/useRequireAuth";
 
 // One address, two sides: a comedian sees the bills they owe, a venue owner the bills they sent.
 // Choosing the side here is only about what to draw. Who may read or decide anything is settled by
 // the API (role from the database, own rows only) and by the database functions.
 export default function PaymentsPage() {
-  const { user, isLoading: isAuthLoading } = useAuth();
+  const { user, isLoading: isAuthLoading } = useRequireAuth();
   const router = useRouter();
   const allowed = user?.role === "comedian" || user?.role === "venue_producer";
 
   useEffect(() => {
-    if (isAuthLoading) return;
-    if (!user) router.push("/auth");
-    else if (!allowed) router.replace("/home");
+    if (isAuthLoading || !user) return;
+    if (!allowed) router.replace("/home");
   }, [user, allowed, isAuthLoading, router]);
 
   if (isAuthLoading || !user || !allowed) {

@@ -3,14 +3,16 @@
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 
 import type { Spot, Venue } from '@repo/types';
 
 import Navbar from '../../../src/components/Navbar';
 import Sidebar from '../../../src/components/Sidebar';
 import CtaButton from '../../../src/components/CtaButton';
-import { useAuth } from '../../../src/context/AuthContext';
+import { useAuth } from '@/context/AuthContext';
+import { useLoginPrompt } from '@/components/LoginPrompt';
+import { authorizedFetch } from '@/lib/apiClient';
 import { SpotlightCard } from '../../../src/components/venues/SpotlightCard';
 import { VenueSocialLinks } from '../../../src/components/venues/VenueSocialLinks';
 import { DuesNotice } from '../../../src/components/venues/DuesNotice';
@@ -44,7 +46,6 @@ const SPOT_TYPE_COLOR_CLASS: Record<Spot['spot_type'], string> = {
 
 export default function VenueDetailPage() {
   const { user, isLoading: isAuthLoading } = useAuth();
-  const router = useRouter();
   const params = useParams();
   const id = params.id as string;
 
@@ -52,18 +53,32 @@ export default function VenueDetailPage() {
   const [spots, setSpots] = useState<Spot[]>([]);
   const [isFetching, setIsFetching] = useState(true);
   const [error, setError] = useState('');
-  const { spotRequests, applyToSpot } = useMySpotRequests();
+  const { spotRequests, applyToSpot } = useMySpotRequests({ enabled: !!user });
+  const askToLogIn = useLoginPrompt();
   const [applyingSpotId, setApplyingSpotId] = useState<string | null>(null);
   const [applyError, setApplyError] = useState('');
   const { status: dues, reload: reloadDues } = useMyDuesStatus(user?.role === 'comedian' ? id : null);
-  const blocked = dues?.blocked === true;
+  const blocked = !!user && dues?.blocked === true;
   const reserved = useReservedBlocked(user?.role === 'comedian' ? id : null);
 
+  // The contact details are not part of the public venue; they need a login.
+  const [contact, setContact] = useState<Pick<Venue, 'contact_email' | 'contact_phone'> | null>(null);
+  const userId = user?.id;
   useEffect(() => {
-    if (!isAuthLoading && !user) {
-      router.push('/auth');
-    }
-  }, [isAuthLoading, user, router]);
+    setContact(null);
+    if (!userId || !id) return;
+    let cancelled = false;
+    authorizedFetch(`/api/venues/${encodeURIComponent(id)}/contact`)
+      .then(async (res) => {
+        if (res.ok && !cancelled) setContact(await res.json());
+      })
+      .catch(() => {
+        // The card shows "Not linked" until the page is loaded again.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, id]);
 
   useEffect(() => {
     if (!id) return;
@@ -97,9 +112,11 @@ export default function VenueDetailPage() {
     );
   }
 
-  if (!user) return null;
-
   async function handleApply(spotId: string) {
+    if (!user) {
+      askToLogIn();
+      return;
+    }
     setApplyingSpotId(spotId);
     setApplyError('');
     const result = await applyToSpot(spotId);
@@ -179,7 +196,7 @@ export default function VenueDetailPage() {
               </SpotlightCard>
 
               <h2 className="text-lg font-bold text-white mb-4">Open Spots</h2>
-              {dues?.blocked ? <DuesNotice status={dues} /> : null}
+              {user && dues?.blocked ? <DuesNotice status={dues} /> : null}
               {applyError ? <p className="mb-4 text-sm text-red-400">{applyError}</p> : null}
 
               {spots.length > 0 && typeof venue.cancel_cutoff_hours === 'number' ? (
@@ -228,7 +245,7 @@ export default function VenueDetailPage() {
                             <span className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-zinc-600 text-zinc-400">
                               {SPOT_REQUEST_STATUS_LABEL[existingRequest.status] ?? existingRequest.status}
                             </span>
-                          ) : !blocked && reserved.blocked.has(spot.id) ? (
+                          ) : user && !blocked && reserved.blocked.has(spot.id) ? (
                             <span className="text-right text-xs font-semibold text-zinc-400">
                               You cannot apply for these yet
                             </span>
@@ -248,7 +265,11 @@ export default function VenueDetailPage() {
                 </div>
               )}
 
-              <VenueSocialLinks venue={venue} />
+              <VenueSocialLinks
+                venue={contact ? { ...venue, ...contact } : venue}
+                locked={!user}
+                onLocked={() => askToLogIn()}
+              />
             </div>
           ) : null}
           </div>

@@ -1,3 +1,4 @@
+import { LoginPromptProvider } from "../src/components/LoginPrompt";
 import type { Metadata } from "next";
 import { Bebas_Neue, Cormorant_Garamond, Inter, Playfair_Display } from "next/font/google";
 import { AuthProvider } from "../src/context/AuthContext";
@@ -55,7 +56,9 @@ export default function RootLayout({
       </head>
       <body className="bg-zinc-950 text-white font-[family-name:var(--font-inter)]">
         <AuthProvider>
-          <ToastProvider>{children}</ToastProvider>
+          <ToastProvider>
+            <LoginPromptProvider>{children}</LoginPromptProvider>
+          </ToastProvider>
         </AuthProvider>
       </body>
     </html>

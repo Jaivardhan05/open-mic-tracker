@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
 
 import type { Show, Venue } from '@repo/types';
 
 import Navbar from '../../src/components/Navbar';
 import Sidebar from '../../src/components/Sidebar';
-import { useAuth } from '../../src/context/AuthContext';
+import { useAuth } from '@/context/AuthContext';
 import { FilterPills, type SpotTypeFilter } from '../../src/components/venues/FilterPills';
 import { VenueListCard } from '../../src/components/venues/VenueListCard';
 import { useVisible } from '../../src/hooks/useVisible';
@@ -17,8 +16,7 @@ import { matchesVenueSearch } from '../../src/lib/venueSearch';
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
 export default function VenuesPage() {
-  const { user, isLoading } = useAuth();
-  const router = useRouter();
+  const { isLoading } = useAuth();
 
   const [venues, setVenues] = useState<Venue[]>([]);
   const [shows, setShows] = useState<Show[]>([]);
@@ -31,12 +29,6 @@ export default function VenuesPage() {
   const [filterTonightOnly, setFilterTonightOnly] = useState(false);
 
   const [gridRef, gridVisible] = useVisible(0.05);
-
-  useEffect(() => {
-    if (!isLoading && !user) {
-      router.push('/auth');
-    }
-  }, [isLoading, user, router]);
 
   useEffect(() => {
     async function fetchAll() {
@@ -107,10 +99,6 @@ export default function VenuesPage() {
         <div className="text-zinc-500 text-sm">Loading...</div>
       </div>
     );
-  }
-
-  if (!user) {
-    return null;
   }
 
   return (

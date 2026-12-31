@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 
 import Navbar from '../../../src/components/Navbar';
 import CtaButton from '../../../src/components/CtaButton';
-import { useAuth } from '../../../src/context/AuthContext';
+import { useRequireAuth } from '@/hooks/useRequireAuth';
 import { useToast } from '../../../src/context/ToastContext';
 import { authorizedFetch } from '../../../src/lib/apiClient';
 import { supabase } from '../../../src/lib/supabaseClient';
@@ -15,10 +15,9 @@ import fieldStyles from './BrutalistField.module.css';
 // See apps/web/src/lib/apiClient.ts for why this falls back to "" (relative,
 // routed through the Next.js /api/* rewrite proxy) instead of hardcoding
 // "http://localhost:8080" — the hardcoded value breaks on mobile/LAN clients.
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? '';
 
 export default function EditProfilePage() {
-  const { user, isLoading, logout, updateUser } = useAuth();
+  const { user, isLoading, logout, updateUser } = useRequireAuth();
   const { showToast } = useToast();
   const router = useRouter();
   const pathname = usePathname();
@@ -51,12 +50,6 @@ export default function EditProfilePage() {
   const [passwordError, setPasswordError] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState('');
   const [passwordLoading, setPasswordLoading] = useState(false);
-
-  useEffect(() => {
-    if (!isLoading && !user) {
-      router.push('/auth');
-    }
-  }, [user, isLoading, router]);
 
   useEffect(() => {
     if (!user) {
@@ -240,14 +233,6 @@ export default function EditProfilePage() {
     setSaveError('');
 
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData.session?.access_token;
-
-      if (!token) {
-        setSaveError('Your session has expired. Please log in again.');
-        return;
-      }
-
       const payload = {
         phone: phoneValue.trim(),
         bio: bioValue.trim(),
@@ -257,12 +242,8 @@ export default function EditProfilePage() {
         instagram_url: instagramUrlValue.trim(),
       };
 
-      const response = await fetch(`${API_URL}/api/users/me`, {
+      const response = await authorizedFetch('/api/users/me', {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
         body: JSON.stringify(payload),
       });
 
@@ -307,14 +288,6 @@ export default function EditProfilePage() {
         return;
       }
 
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData.session?.access_token;
-
-      if (!token) {
-        setSaveError('Your session has expired. Please log in again.');
-        return;
-      }
-
       const payload = {
         bio: bioValue.trim(),
         contact_email: contactEmailValue.trim(),
@@ -323,12 +296,8 @@ export default function EditProfilePage() {
         maps_url: mapsUrlValue.trim(),
       };
 
-      const response = await fetch(`${API_URL}/api/users/me`, {
+      const response = await authorizedFetch('/api/users/me', {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
         body: JSON.stringify(payload),
       });
 
@@ -353,12 +322,8 @@ export default function EditProfilePage() {
         ...(venueNameChanged ? { name: venueNameValue.trim() } : {}),
       };
 
-      const venueResponse = await fetch(`${API_URL}/api/venues/mine`, {
+      const venueResponse = await authorizedFetch('/api/venues/mine', {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
         body: JSON.stringify(venuePayload),
       });
 

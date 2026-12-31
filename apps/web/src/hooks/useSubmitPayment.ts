@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL, accessToken, authorizedFetch } from "@/lib/apiClient";
+import { recoverFromUnauthorized } from "@/lib/session";
 
 import type { ComedianBillView } from "@repo/types";
 
@@ -83,6 +84,15 @@ export async function submitPayment({ bill, files, utr, idempotencyKey, onProgre
     };
     xhr.onload = () => {
       if (xhr.status === 200 || xhr.status === 201) return resolve({ success: true });
+      if (xhr.status === 401) {
+        void recoverFromUnauthorized().then((outcome) =>
+          resolve({
+            success: false,
+            error: outcome === "ended" ? "Your session has expired. Please log in again." : "Couldn't send. Please try again.",
+          }),
+        );
+        return;
+      }
       let body: { code?: string; file?: number } = {};
       try {
         body = JSON.parse(xhr.responseText) as typeof body;

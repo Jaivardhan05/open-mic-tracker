@@ -1,0 +1,122 @@
+/*
+ * From Uiverse.io by preet_7613 - https://uiverse.io/preet_7613/new-cougar-63
+ * MIT License, Copyright (c) preet_7613 (Preet)
+ *
+ * CSS module, so the class and animation names cannot collide with other styles.
+ * Changed from the source: the colour is light for the dark background.
+ */
+
+.container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: #e4e4e7;
+}
+
+.face {
+  width: 200px;
+}
+
+.eyes,
+.eyeLid,
+.mouthLeft,
+.mouthRight,
+.nose,
+.pupil {
+  animation: eyes 1s 0.3s forwards;
+}
+
+.eyeLid,
+.pupil {
+  animation-duration: 4s;
+  animation-delay: 1.3s;
+  animation-iteration-count: infinite;
+}
+
+.eyeLid {
+  animation-name: eye-lid;
+}
+.mouthLeft {
+  animation-name: mouth-left;
+}
+.mouthRight {
+  animation-name: mouth-right;
+}
+.nose {
+  animation-name: nose;
+}
+.pupil {
+  animation-name: pupil;
+}
+
+@keyframes eye-lid {
+  0%,
+  40%,
+  45%,
+  100% {
+    transform: translateY(0);
+  }
+  42.5% {
+    transform: translateY(17.5px);
+  }
+}
+
+@keyframes eyes {
+  from {
+    transform: translateY(112.5px);
+  }
+  to {
+    transform: translateY(15px);
+  }
+}
+
+@keyframes pupil {
+  0%,
+  37.5%,
+  40%,
+  45%,
+  87.5%,
+  100% {
+    stroke-dashoffset: 0;
+    transform: translate(0, 0);
+  }
+  12.5%,
+  25%,
+  62.5%,
+  75% {
+    transform: translate(-35px, 0);
+  }
+  42.5% {
+    stroke-dashoffset: 35;
+    transform: translate(0, 17.5px);
+  }
+}
+
+@keyframes mouth-left {
+  from,
+  50% {
+    stroke-dashoffset: -102;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes mouth-right {
+  from,
+  50% {
+    stroke-dashoffset: 102;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes nose {
+  from {
+    transform: translate(0, 0);
+  }
+  to {
+    transform: translate(0, 22.5px);
+  }
+}

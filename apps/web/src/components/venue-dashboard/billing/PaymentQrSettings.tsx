@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { OwnerPaymentQr } from "@repo/types";
 
 import CtaButton from "@/components/CtaButton";
-import { API_URL, accessToken, authorizedFetch } from "@/lib/apiClient";
+import { authorizedFetch } from "@/lib/apiClient";
 
 import { billingErrorMessage } from "./format";
 
@@ -86,12 +86,7 @@ export default function PaymentQrSettings({ upiId, onSaved }: { upiId: string | 
       const form = new FormData();
       form.append("confirmed", "true");
       form.append("file", picked!.file);
-      // No Content-Type here: the browser sets the multipart boundary itself.
-      return fetch(`${API_URL}${URL_PATH}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${await accessToken()}` },
-        body: form,
-      });
+      return authorizedFetch(URL_PATH, { method: "POST", body: form });
     }, "Payment QR saved.");
 
   const remove = () => send(() => authorizedFetch(URL_PATH, { method: "DELETE" }), "Payment QR removed.");

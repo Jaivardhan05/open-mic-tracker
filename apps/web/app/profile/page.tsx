@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 
 import CtaButton from '@/components/CtaButton';
@@ -8,18 +8,12 @@ import Navbar from '@/components/Navbar';
 import { AdminProfile } from '@/components/profile/AdminProfile';
 import { ComedianProfile } from '@/components/profile/ComedianProfile';
 import { VenueOwnerProfile } from '@/components/profile/VenueOwnerProfile';
-import { useAuth } from '../../src/context/AuthContext';
+import { useRequireAuth } from '@/hooks/useRequireAuth';
 
 export default function ProfilePage() {
-  const { user, isLoading, logout } = useAuth();
+  const { user, isLoading, logout } = useRequireAuth();
   const router = useRouter();
   const pathname = usePathname();
-
-  useEffect(() => {
-    if (!isLoading && !user) {
-      router.push('/auth');
-    }
-  }, [user, isLoading, router]);
 
   if (isLoading) {
     return (

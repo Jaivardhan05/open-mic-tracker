@@ -19,6 +19,7 @@ export interface StoredAuthUser extends AuthUser {
   password: string;
 }
 
+import { clearThisDevice } from "./session";
 import { supabase } from "./supabaseClient";
 
 export function getCurrentUser(): AuthUser | null {
@@ -218,55 +219,60 @@ export async function signInUser(email: string, password: string): Promise<{
     return { user: null, error: "Login failed" };
   }
 
-  // Fetch canonical profile from public.users.
-  const { data: profile, error: profileError } = await supabase
-    .from("users")
-    .select("*")
-    .eq("id", data.user.id)
-    .single();
+  const profile = await loadProfile(data.user.id);
+  if (profile.status === "ok") return { user: profile.user, error: null };
 
-  if (profileError || !profile) {
-    return { user: null, error: "Profile not found. Please try again." };
-  }
+  // The app stays logged out, so no session may be left behind.
+  await clearThisDevice();
+  return {
+    user: null,
+    // Normally sign-in itself is banned; "deactivated" covers a ban that didn't go through.
+    error: profile.status === "deactivated" ? DEACTIVATED_MESSAGE : "Profile not found. Please try again.",
+  };
+}
 
-  // Normally sign-in itself is banned; this covers a ban that didn't go through.
-  if (profile.is_active === false) {
-    await supabase.auth.signOut();
-    return { user: null, error: DEACTIVATED_MESSAGE };
-  }
+export type ProfileResult =
+  | { status: "ok"; user: AuthUser }
+  | { status: "missing" | "deactivated" | "unavailable" };
+
+/** The canonical profile from public.users. "unavailable" means it could not be read, not that it is gone. */
+export async function loadProfile(userId: string): Promise<ProfileResult> {
+  const { data: profile, error } = await supabase.from("users").select("*").eq("id", userId).maybeSingle();
+
+  if (error) return { status: "unavailable" };
+  if (!profile) return { status: "missing" };
+  if (profile.is_active === false) return { status: "deactivated" };
 
   let venueName: string | undefined;
 
   if (profile.role === "venue_producer") {
-    const { data: venueData } = await supabase
+    const { data: venueData, error: venueError } = await supabase
       .from("venues")
       .select("name")
-      .eq("owner_id", data.user.id)
-      .single();
+      .eq("owner_id", userId)
+      .maybeSingle();
 
+    if (venueError) return { status: "unavailable" };
     venueName = venueData?.name;
   }
 
-  const authUser: AuthUser = {
-    id: data.user.id,
-    name: profile.name,
-    email: profile.email,
-    phone: profile.phone ?? "",
-    role: profile.role as AuthUser["role"],
-    venueName,
-    ...(profile.role !== "comedian" ? { city: profile.city ?? "Delhi" } : {}),
-    bio: profile.bio ?? undefined,
-    contactEmail: profile.contact_email ?? undefined,
-    youtubeUrl: profile.youtube_url ?? undefined,
-    xUrl: profile.x_url ?? undefined,
-    instagramUrl: profile.instagram_url ?? undefined,
-    mapsUrl: profile.maps_url ?? undefined,
-    createdAt: profile.created_at,
+  return {
+    status: "ok",
+    user: {
+      id: userId,
+      name: profile.name,
+      email: profile.email,
+      phone: profile.phone ?? "",
+      role: profile.role as AuthUser["role"],
+      venueName,
+      ...(profile.role !== "comedian" ? { city: profile.city ?? "Delhi" } : {}),
+      bio: profile.bio ?? undefined,
+      contactEmail: profile.contact_email ?? undefined,
+      youtubeUrl: profile.youtube_url ?? undefined,
+      xUrl: profile.x_url ?? undefined,
+      instagramUrl: profile.instagram_url ?? undefined,
+      mapsUrl: profile.maps_url ?? undefined,
+      createdAt: profile.created_at,
+    },
   };
-
-  return { user: authUser, error: null };
-}
-
-export async function signOutUser(): Promise<void> {
-  await supabase.auth.signOut();
 }

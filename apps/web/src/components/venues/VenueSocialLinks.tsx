@@ -10,6 +10,9 @@ import styles from './VenueSocialLinks.module.css';
 
 interface VenueSocialLinksProps {
   venue: Venue;
+  /** A visitor without an account: contact details are shown inactive. */
+  locked?: boolean;
+  onLocked?: () => void;
 }
 
 interface SocialItem {
@@ -22,7 +25,7 @@ interface SocialItem {
   isContact?: boolean;
 }
 
-export function VenueSocialLinks({ venue }: VenueSocialLinksProps) {
+export function VenueSocialLinks({ venue, locked = false, onLocked }: VenueSocialLinksProps) {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
   const items: SocialItem[] = [
@@ -55,6 +58,10 @@ export function VenueSocialLinks({ venue }: VenueSocialLinksProps) {
   function activate(item: SocialItem, e: MouseEvent | KeyboardEvent) {
     if (item.isContact) {
       e.preventDefault();
+      if (locked) {
+        onLocked?.();
+        return;
+      }
       setExpandedKey((cur) => (cur === item.key ? null : item.key));
       return;
     }
@@ -82,8 +89,9 @@ export function VenueSocialLinks({ venue }: VenueSocialLinksProps) {
 
       <div className={styles.card}>
         {items.map((item) => {
-          const isExpanded = expandedKey === item.key;
-          const isDisabled = !item.isContact && !item.href;
+          const isLocked = locked && item.isContact;
+          const isExpanded = !isLocked && expandedKey === item.key;
+          const isDisabled = isLocked || (!item.isContact && !item.href);
           const className = [
             styles.item,
             item.themeClass,
@@ -110,9 +118,10 @@ export function VenueSocialLinks({ venue }: VenueSocialLinksProps) {
                 key={item.key}
                 role="button"
                 tabIndex={0}
-                aria-label={item.label}
+                aria-label={isLocked ? `${item.label}: log in to view` : item.label}
                 aria-expanded={isExpanded}
                 className={className}
+                style={isLocked ? { cursor: 'pointer' } : undefined}
                 onMouseEnter={() => setExpandedKey(item.key)}
                 onMouseLeave={() => setExpandedKey((cur) => (cur === item.key ? null : cur))}
                 onClick={(e) => activate(item, e)}

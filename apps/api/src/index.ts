@@ -3,6 +3,7 @@ import { networkInterfaces } from 'node:os';
 import cors from 'cors';
 import express from 'express';
 
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import type { NextFunction, Request, Response } from 'express';
 import { deriveDisplayStatus } from '@repo/types';
 import { validatePhotoUrls } from '@repo/types/photoHosts.js';
@@ -45,6 +46,11 @@ async function requireUser(req: AuthedRequest, res: Response, next: NextFunction
   if (error || !data.user) {
     if (error?.code === 'user_banned') {
       res.status(403).json(deactivated);
+      return;
+    }
+    // Not being able to ask is not a refusal: a 401 would log the user out.
+    if (error && (isAuthRetryableFetchError(error) || (error.status ?? 0) >= 500 || error.status === 429)) {
+      res.status(503).json({ error: 'Could not check your session. Please try again.' });
       return;
     }
     res.status(401).json({ error: 'Invalid or expired session' });
@@ -303,7 +309,7 @@ app.get('/api/venues/:id', async (req: Request, res: Response) => {
   const { data: venueRow, error: venueError } = await publicVenueFilters(
     supabase
       .from('venues')
-      .select('id, name, address, city, photos, description, instagram_url, x_url, maps_url, contact_email, contact_phone, cancel_cutoff_hours, owner_id')
+      .select('id, name, address, city, photos, description, instagram_url, x_url, maps_url, cancel_cutoff_hours, owner_id')
       .eq('id', id)
   ).maybeSingle();
 
@@ -352,6 +358,23 @@ app.get('/api/venues/:id', async (req: Request, res: Response) => {
   }
 
   res.status(200).json({ venue, shows: shows ?? [], spots });
+});
+
+// A venue's contact details are for signed-in accounts only (migration 041).
+app.get('/api/venues/:id/contact', requireUser, async (req: Request, res: Response) => {
+  const { data, error } = await publicVenueFilters(
+    supabaseAdmin.from('venues').select('contact_email, contact_phone').eq('id', req.params.id)
+  ).maybeSingle();
+
+  if (error) {
+    res.status(500).json({ error: error.message });
+    return;
+  }
+  if (!data) {
+    res.status(404).json({ error: 'Venue not found' });
+    return;
+  }
+  res.status(200).json(data);
 });
 
 // Shared by PATCH /api/venues/mine and PATCH /api/venues/:id — validates

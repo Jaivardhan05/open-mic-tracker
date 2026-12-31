@@ -1,24 +1,15 @@
 "use client";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
 
 import Navbar from "@/components/Navbar";
 import Sidebar from "@/components/Sidebar";
 import AdminHomeContent from "@/components/dashboard/AdminHomeContent";
 import ComedianHomeContent from "@/components/dashboard/ComedianHomeContent";
 import VenueProducerDashboard from "@/components/venue-dashboard/VenueProducerDashboard";
-import { useAuth } from "../../src/context/AuthContext";
+import { useRequireAuth } from "@/hooks/useRequireAuth";
 
 export default function HomePage() {
-  const { user, isLoading: isAuthLoading } = useAuth();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (!isAuthLoading && !user) {
-      router.push("/auth");
-    }
-  }, [user, isAuthLoading, router]);
+  const { user, isLoading: isAuthLoading } = useRequireAuth();
 
   if (isAuthLoading) {
     return (

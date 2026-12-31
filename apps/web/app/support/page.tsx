@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Navbar from '../../src/components/Navbar';
 import CtaButton from '../../src/components/CtaButton';
 import { SpotlightCard } from '../../src/components/venues/SpotlightCard';
+import { useAuth } from '@/context/AuthContext';
 import { useVisible, enter } from '../../src/hooks/useVisible';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -43,6 +44,7 @@ const FAQ_ITEMS = [
 
 export default function SupportPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [activeSection, setActiveSection] = useState<SectionId>('about');
   const [aboutRef, aboutVisible] = useVisible(0.08);
   const [contactRef, contactVisible] = useVisible(0.08);
@@ -348,7 +350,7 @@ export default function SupportPage() {
 
             {/* ── Back to home ─────────────────────────────── */}
             <div className="text-center pb-8">
-              <CtaButton type="button" onClick={() => router.push('/home')}>
+              <CtaButton type="button" onClick={() => router.push(user ? '/home' : '/venues')}>
                 Back to Home
               </CtaButton>
             </div>

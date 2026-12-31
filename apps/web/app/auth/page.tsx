@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useState, type KeyboardEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { useAuth } from "../../src/context/AuthContext";
+import { requestedReturnPath } from "../../src/lib/returnTo";
+import { takeEndReason } from "../../src/lib/session";
 import CtaButton from "../../src/components/CtaButton";
 import {
   DEACTIVATED_MESSAGE,
@@ -36,6 +39,12 @@ function getRedirectPath(role: AuthUser["role"]): string {
   }
 }
 
+const END_MESSAGES = {
+  expired: "Your session ended. Please log in again.",
+  deactivated: DEACTIVATED_MESSAGE,
+  no_profile: "Profile not found. Please log in again or contact support.",
+};
+
 export default function AuthPage() {
   const { user, isLoading: isAuthLoading, login } = useAuth();
   const router = useRouter();
@@ -60,17 +69,24 @@ export default function AuthPage() {
   const [venueProducerPhone, setVenueProducerPhone] = useState("");
   const [venueProducerPassword, setVenueProducerPassword] = useState("");
 
-  // Set when an open session was ended because the account was deactivated.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("deactivated")) setError(DEACTIVATED_MESSAGE);
+    if (new URLSearchParams(window.location.search).get("mode") === "signup") setMode("signup");
   }, []);
+
+  // Says why, when a session was ended for the user.
+  useEffect(() => {
+    if (isAuthLoading || user) return;
+    const reason = takeEndReason();
+    if (reason) setError(END_MESSAGES[reason]);
+  }, [isAuthLoading, user]);
 
   useEffect(() => {
     if (isAuthLoading || !user) {
       return;
     }
 
-    router.push(getRedirectPath(user.role));
+    // The only redirect after login or signup: back to the page that asked for it.
+    router.replace(requestedReturnPath() ?? getRedirectPath(user.role));
   }, [user, isAuthLoading, router]);
 
   async function handleLogin() {
@@ -91,20 +107,6 @@ export default function AuthPage() {
       }
 
       login(authUser);
-
-      switch (authUser.role) {
-        case "comedian":
-          router.push("/home");
-          break;
-        case "venue_producer":
-          router.push("/home");
-          break;
-        case "admin":
-          router.push("/home");
-          break;
-        default:
-          router.push("/home");
-      }
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -174,7 +176,6 @@ export default function AuthPage() {
         }
 
         login(authUser);
-        router.push("/home");
         return;
       }
 
@@ -192,7 +193,6 @@ export default function AuthPage() {
     }
 
       login(authUser);
-      router.push("/home");
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -235,6 +235,15 @@ export default function AuthPage() {
     </span>
   );
 
+  // Neither the form nor a half-loaded page while the session is being checked.
+  if (isAuthLoading || user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950">
+        <div className="text-sm text-zinc-500">Loading...</div>
+      </div>
+    );
+  }
+
   return (
     <div className={styles.authShell}>
       <div className={styles.authBackground} />
@@ -250,6 +259,12 @@ export default function AuthPage() {
             <span className={styles.brandDelhi}>MIC</span>
           </h1>
           <p className={styles.brandSubtitle}>Take a stand, and find your spot.</p>
+        </div>
+
+        <div className="text-center">
+          <Link href="/venues" className="inline-block min-h-[44px] py-3 text-sm text-zinc-400 underline underline-offset-4 hover:text-white">
+            Browse venues without an account
+          </Link>
         </div>
 
         <div className={styles.modeTabs}>

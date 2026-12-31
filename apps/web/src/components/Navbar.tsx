@@ -3,6 +3,9 @@ import { useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 
 import BrandMark from './BrandMark';
+import CtaButton from './CtaButton';
+import { useLoginPrompt } from './LoginPrompt';
+import { loginPath } from '../lib/returnTo';
 import { useAuth } from '../context/AuthContext';
 import { getDisplayFirstName } from '../lib/formatName';
 import { IconHome, IconVenues, IconInfo, IconMail, IconClose, IconLogout, IconUser, IconPayments } from './icons/NavIcons';
@@ -30,7 +33,9 @@ const adminSubLink = { label: 'Venue Management', href: '/admin/venues' };
 
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
-  const { user, logout } = useAuth();
+  const { user, isLoading, logout } = useAuth();
+  const askToLogIn = useLoginPrompt();
+  const visitor = !isLoading && !user;
   const router = useRouter();
   const pathname = usePathname();
   const isAdmin = user?.role === 'admin';
@@ -50,8 +55,18 @@ export default function Navbar() {
 
   const hasPayments = user?.role === 'comedian' || user?.role === 'venue_producer';
   const { dot: paymentsDot } = useBillingStatus(user?.role, pathname);
-  const roleLink = isAdmin ? adminPaymentsLink : hasPayments ? paymentsLink : null;
+  // A visitor sees Payments too; pressing it asks them to log in.
+  const roleLink = isAdmin ? adminPaymentsLink : hasPayments || visitor ? paymentsLink : null;
   const visibleLinks = roleLink ? [links[0]!, links[1]!, roleLink, ...links.slice(2)] : links;
+
+  /** True when a visitor pressed something that needs an account, and was asked to log in. */
+  function stoppedVisitor(e: React.MouseEvent, href: string): boolean {
+    if (!visitor || (href !== '/home' && href !== '/payments')) return false;
+    e.preventDefault();
+    setIsOpen(false);
+    askToLogIn(href);
+    return true;
+  }
 
   function isActive(link: (typeof links)[number]) {
     if (link.label === 'Contact') return false;
@@ -72,7 +87,10 @@ export default function Navbar() {
               <a
                 key={link.label}
                 href={link.href}
-                onClick={link.label === 'Contact' ? handleContactClick : undefined}
+                onClick={(e) => {
+                  if (stoppedVisitor(e, link.href)) return;
+                  if (link.label === 'Contact') handleContactClick(e);
+                }}
                 className={`text-sm motion-safe:transition-all motion-safe:duration-100 relative after:absolute after:bottom-[-2px] after:left-0 after:h-px after:bg-[#38bdf8] motion-safe:after:transition-all motion-safe:after:duration-150 hover:after:w-full ${
                   active ? 'text-white after:w-full' : 'text-zinc-400 hover:text-white after:w-0'
                 }`}
@@ -95,6 +113,11 @@ export default function Navbar() {
             >
               Admin
             </a>
+          )}
+          {visitor && (
+            <CtaButton type="button" onClick={() => router.push(loginPath())}>
+              Log In
+            </CtaButton>
           )}
           {user && (
             <div
@@ -165,6 +188,7 @@ export default function Navbar() {
                 key={link.label}
                 href={link.href}
                 onClick={(e) => {
+                  if (stoppedVisitor(e, link.href)) return;
                   if (link.label === 'Contact') handleContactClick(e);
                   setIsOpen(false);
                 }}
@@ -241,14 +265,20 @@ export default function Navbar() {
 
           <button
             onClick={async () => {
+              setIsOpen(false);
+              if (visitor) {
+                router.push(loginPath());
+                return;
+              }
               await logout();
               router.push('/auth');
-              setIsOpen(false);
             }}
-            className="flex items-center gap-3 w-full text-left py-4 text-lg font-medium text-red-400 active:text-red-300 transition-colors duration-150 border-t border-zinc-700/50 mt-4"
+            className={`flex items-center gap-3 w-full text-left py-4 text-lg font-medium transition-colors duration-150 border-t border-zinc-700/50 mt-4 ${
+              visitor ? 'text-[#38bdf8] active:text-[#7dd3fc]' : 'text-red-400 active:text-red-300'
+            }`}
           >
             <IconLogout className="h-4 w-4 shrink-0" />
-            Log Out
+            {visitor ? 'Log In' : 'Log Out'}
           </button>
 
           <div className="mt-auto pt-6 border-t border-zinc-700/30">

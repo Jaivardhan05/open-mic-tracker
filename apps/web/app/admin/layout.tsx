@@ -6,8 +6,9 @@ import { notFound, useRouter } from "next/navigation";
 import CtaButton from "@/components/CtaButton";
 import Navbar from "@/components/Navbar";
 import Sidebar from "@/components/Sidebar";
-import { useAuth } from "@/context/AuthContext";
+import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { authorizedFetch } from "@/lib/apiClient";
+import { loginPath } from "@/lib/returnTo";
 
 type GuardState = "checking" | "allowed" | "denied" | "error";
 
@@ -17,10 +18,10 @@ type GuardState = "checking" | "allowed" | "denied" | "error";
 // page renders nothing but a loading line, so no admin UI is ever mounted for
 // anyone else. Every admin API call is independently authorized server-side;
 // this guard only keeps the UI out of other roles' hands.
-//   - logged out        -> /auth
+//   - logged out        -> /auth, then back here
 //   - signed in, not admin -> the standard 404 (does not reveal the route)
 export default function AdminLayout({ children }: { children: ReactNode }) {
-  const { user, isLoading: isAuthLoading } = useAuth();
+  const { user, isLoading: isAuthLoading } = useRequireAuth();
   const router = useRouter();
   const [state, setState] = useState<GuardState>("checking");
 
@@ -31,7 +32,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       if (res.ok) {
         setState("allowed");
       } else if (res.status === 401) {
-        router.replace("/auth");
+        router.replace(loginPath());
       } else if (res.status === 403) {
         setState("denied");
       } else {
@@ -40,7 +41,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     } catch (err) {
       // authorizedFetch throws when there is no Supabase session at all.
       if (err instanceof Error && /session/i.test(err.message)) {
-        router.replace("/auth");
+        router.replace(loginPath());
       } else {
         setState("error");
       }
@@ -48,13 +49,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   }, [router]);
 
   useEffect(() => {
-    if (isAuthLoading) return;
-    if (!user) {
-      router.replace("/auth");
-      return;
-    }
+    if (isAuthLoading || !user) return;
     void verify();
-  }, [isAuthLoading, user, router, verify]);
+  }, [isAuthLoading, user, verify]);
 
   if (state === "denied") {
     notFound();
