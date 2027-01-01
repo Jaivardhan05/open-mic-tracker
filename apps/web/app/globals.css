@@ -556,3 +556,64 @@ body {
 	scrollbar-width: thin;
 	scrollbar-color: #3f3f46 transparent;
 }
+
+/* Venue search: light runs along the edge from the icon when it is in use. */
+.venue-search::after {
+	content: "";
+	position: absolute;
+	inset: -1px;
+	border: 1.5px solid #38bdf8;
+	border-radius: inherit;
+	clip-path: inset(0 100% 0 0);
+	transition: clip-path 600ms cubic-bezier(0.16, 1, 0.3, 1);
+	pointer-events: none;
+}
+
+.venue-search:focus-within::after {
+	clip-path: inset(0);
+}
+
+/* Denser than .glass-panel (the modals' navy): a list has to stay readable over photos. */
+.search-panel {
+	background: rgba(6, 12, 32, 0.88);
+	border: 1px solid rgba(255, 255, 255, 0.18);
+	backdrop-filter: blur(40px) saturate(120%);
+	box-shadow: 0 32px 64px -24px rgba(0, 0, 0, 0.8);
+}
+
+@keyframes search-panel-in {
+	from { opacity: 0; transform: translateY(12px); }
+	to { opacity: 1; transform: none; }
+}
+
+/* "No venues match": the spotlight looks left and right, then settles on the mic. */
+.stage-beam {
+	transform-origin: 140px 8px;
+}
+
+@keyframes stage-beam-search {
+	0% { opacity: 0; transform: rotate(-20deg); }
+	15% { opacity: 1; }
+	45% { transform: rotate(17deg); }
+	75% { transform: rotate(-7deg); }
+	100% { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.search-panel { animation: search-panel-in 300ms cubic-bezier(0.16, 1, 0.3, 1); }
+	.stage-beam { animation: stage-beam-search 2.6s cubic-bezier(0.45, 0, 0.25, 1) both; }
+}
+
+/* Venue filter buttons on touch: a tap plays the sweep that hover shows with a mouse. */
+@keyframes pill-badge-sweep {
+	45%, 60% { width: calc(100% - 0.5rem); }
+}
+
+@keyframes pill-label-fade {
+	25%, 75% { opacity: 0; }
+}
+
+@media (hover: none) and (prefers-reduced-motion: no-preference) {
+	.pill-tapped .pill-badge { animation: pill-badge-sweep 650ms ease-in-out; }
+	.pill-tapped .pill-label { animation: pill-label-fade 650ms ease-in-out; }
+}

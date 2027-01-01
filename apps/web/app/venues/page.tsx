@@ -10,10 +10,10 @@ import { useAuth } from '@/context/AuthContext';
 import { FilterPills, type SpotTypeFilter } from '../../src/components/venues/FilterPills';
 import { VenueListCard } from '../../src/components/venues/VenueListCard';
 import { useVisible } from '../../src/hooks/useVisible';
-import { IconClose, IconSearch } from '../../src/components/icons/NavIcons';
+import { NoVenuesMatch, type ActiveFilter } from '../../src/components/venues/NoVenuesMatch';
+import { VenueSearch } from '../../src/components/venues/VenueSearch';
+import { localISO, nextShow, upcomingShows } from '../../src/lib/nextShow';
 import { matchesVenueSearch } from '../../src/lib/venueSearch';
-
-const todayISO = () => new Date().toISOString().slice(0, 10);
 
 export default function VenuesPage() {
   const { isLoading } = useAuth();
@@ -61,24 +61,40 @@ export default function VenuesPage() {
     [venues],
   );
 
-  const today = useMemo(() => todayISO(), []);
+  const today = localISO();
 
-  const filteredVenues = venues.filter((v) => {
-    const matchesSearch = matchesVenueSearch(v, searchQuery);
+  // One show has to meet every show filter that is on.
+  const showFilterOn = filterSpotType !== 'all' || filterFreeOnly || filterTonightOnly;
+  const showMatches = (s: Show) =>
+    (filterSpotType === 'all' || s.spot_type === filterSpotType) &&
+    (!filterFreeOnly || Number(s.charge ?? 0) === 0) &&
+    (!filterTonightOnly || String(s.date).slice(0, 10) === today);
 
-    const venueShows = shows.filter((s) => s.venue_id === v.id);
+  const showsOf = (venue: Venue) => shows.filter((s) => s.venue_id === venue.id);
+  const filteredVenues = venues.filter(
+    (v) =>
+      matchesVenueSearch(v, searchQuery.trim()) &&
+      (filterCity === 'all' || v.city === filterCity) &&
+      (!showFilterOn || upcomingShows(showsOf(v)).some(showMatches)),
+  );
 
-    const matchesSpotType =
-      filterSpotType === 'all' || venueShows.some((s) => s.spot_type === filterSpotType);
+  // For the search panel: every venue, soonest show first, those with nothing coming up last.
+  const searchable = venues
+    .map((venue) => ({ venue, next: nextShow(showsOf(venue), () => true) }))
+    .sort((a, b) => {
+      const key = ({ next }: typeof a) => (next ? `${next.date.slice(0, 10)} ${next.startTime}` : '9999');
+      return key(a).localeCompare(key(b));
+    });
 
-    const matchesCity = filterCity === 'all' || v.city === filterCity;
-
-    const matchesFree = !filterFreeOnly || venueShows.some((s) => Number(s.charge ?? 0) === 0);
-
-    const matchesTonight = !filterTonightOnly || venueShows.some((s) => s.date === today);
-
-    return matchesSearch && matchesSpotType && matchesCity && matchesFree && matchesTonight;
-  });
+  const activeFilters: ActiveFilter[] = [
+    ...(searchQuery.trim() ? [{ label: `“${searchQuery.trim()}”`, onRemove: () => setSearchQuery('') }] : []),
+    ...(filterSpotType !== 'all'
+      ? [{ label: filterSpotType === 'busking' ? 'Busking' : 'Non-Busking', onRemove: () => setFilterSpotType('all') }]
+      : []),
+    ...(filterFreeOnly ? [{ label: 'Free', onRemove: () => setFilterFreeOnly(false) }] : []),
+    ...(filterTonightOnly ? [{ label: 'Tonight', onRemove: () => setFilterTonightOnly(false) }] : []),
+    ...(filterCity !== 'all' ? [{ label: filterCity, onRemove: () => setFilterCity('all') }] : []),
+  ];
 
   function handleSidebarFilter(query: string) {
     if (query === 'busking spots') setFilterSpotType('busking');
@@ -132,26 +148,7 @@ export default function VenuesPage() {
               </div>
 
               <div className="flex flex-col gap-4 mb-8">
-                <div className="relative">
-                  <IconSearch className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
-                  <input
-                    type="text"
-                    placeholder="Search venues..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="content-glass w-full rounded-xl pl-10 pr-10 py-3 text-white text-base placeholder-zinc-500 focus:outline-none focus:border-[#38bdf8] min-h-[44px] backdrop-blur-[12px]"
-                  />
-                  {searchQuery !== '' && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label="Clear search"
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white motion-safe:transition-colors"
-                    >
-                      <IconClose className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
+                <VenueSearch query={searchQuery} onQueryChange={setSearchQuery} results={searchable} />
 
                 <FilterPills
                   spotType={filterSpotType}
@@ -182,10 +179,10 @@ export default function VenuesPage() {
               ) : error ? (
                 <div className="text-center text-red-400 mt-20">{error}</div>
               ) : filteredVenues.length === 0 ? (
-                <div className="flex flex-col items-center text-center text-zinc-500 mt-20">
-                  <IconSearch className="w-12 h-12 text-zinc-700 mb-4" />
-                  No venues found matching your search.
-                </div>
+                <NoVenuesMatch
+                  filters={activeFilters}
+                  onClear={() => activeFilters.forEach((f) => f.onRemove())}
+                />
               ) : (
                 <div
                   ref={gridRef}
