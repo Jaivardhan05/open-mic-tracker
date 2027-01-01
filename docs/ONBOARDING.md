@@ -176,7 +176,6 @@ Use a private window or a different browser for each role, because the session i
 
 - **Razorpay, webhooks, ngrok.** The payment gateway work is **paused**. No code in `apps/` listens for webhooks or uses a tunnel. With `BILLING_GATEWAY` unset (or `none`), the API start-up check does nothing at all, so the app starts fine with no Razorpay config.
 - **Billing is a separate, finished feature** (manual UPI: venue owners send bills, comedians pay outside the app and submit proof). It is switched on or off in the database by an admin and is **off in a fresh project**. You can ignore it unless your task is about payments. If it is, read `specs/payments-manual-upi.md` first.
-- **`/debug-payments-preview` and `/debug-spot-card-preview`.** Developer preview pages, to be removed later.
 - **`README.md` details.** Its schema tables and migration range (it says `001` to `028`) are out of date. This file wins.
 
 ## 9. Before you open a pull request

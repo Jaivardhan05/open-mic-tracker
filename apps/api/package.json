@@ -5,8 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch -r dotenv/config src/index.ts",
-    "build": "tsc",
-    "start": "node dist/index.js"
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=esm --packages=external --alias:@repo/types=../../packages/types --sourcemap --outfile=dist/index.js",
+    "check-types": "tsc --noEmit",
+    "start": "node --enable-source-maps dist/index.js"
+  },
+  "engines": {
+    "node": "24.x"
   },
   "dependencies": {
     "@repo/types": "*",
@@ -14,7 +18,7 @@
     "cors": "^2.8.5",
     "dotenv": "^16.0.0",
     "express": "^4.21.2",
-    "express-rate-limit": "^8.7.5",
+    "express-rate-limit": "^8.7.6",
     "jsqr": "^1.4.0",
     "multer": "^2.5.0",
     "sharp": "^0.35.6"
@@ -23,6 +27,7 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.3",
     "@types/multer": "^2.3.0",
+    "esbuild": "^0.27.7",
     "nodemon": "^3.1.10",
     "ts-node": "^10.9.2",
     "tsx": "^4.21.0",

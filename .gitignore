@@ -56,3 +56,6 @@ upi-test-data/
 *screenshot*
 *-qr.*
 *.qr.png
+
+# Local launch checklist
+/TESTING.md

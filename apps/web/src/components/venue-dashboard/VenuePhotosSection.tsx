@@ -7,6 +7,7 @@ import type { OwnerVenuePhotos } from "@repo/types";
 import CtaButton from "@/components/CtaButton";
 import { useToast } from "@/context/ToastContext";
 import { authorizedFetch } from "@/lib/apiClient";
+import { SINGLE_UPLOAD_BYTES, shrinkImage } from "@/lib/shrinkImage";
 
 const URL_PATH = "/api/owner/venue/photos";
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -88,7 +89,7 @@ export default function VenuePhotosSection() {
     if (file.size > MAX_BYTES) return setError(MESSAGES.file_too_large!);
     void send(async () => {
       const form = new FormData();
-      form.append("file", file);
+      form.append("file", await shrinkImage(file, SINGLE_UPLOAD_BYTES));
       return authorizedFetch(URL_PATH, { method: "POST", body: form });
     }, "Photo added.");
   }

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import multer from 'multer';
-import { rateLimit } from 'express-rate-limit';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { hourlyLimit } from './rateLimits.js';
 import type { BillingLimits } from './rateLimits.js';
 import { MAX_FILE_BYTES, SIGNED_URL_SECONDS } from './proofStorage.js';
 import { QrError, processPaymentQr } from './qrImage.js';
@@ -66,14 +66,7 @@ const readBody: RequestHandler = (req, res, next) => {
 };
 
 // Reading an image costs real work, so uploads are limited more tightly than other writes.
-const uploadLimit = rateLimit({
-  windowMs: 60 * 60_000,
-  limit: 20,
-  keyGenerator: (req) => (req as AuthedRequest).userId ?? 'anonymous',
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  handler: (_req, res) => refuse(res, 429, 'rate_limited'),
-});
+const uploadLimit = hourlyLimit('qr-upload', 20);
 
 /** The bills (of those given) that have a QR which may still be shown. Empty on any error. */
 export async function billsWithQr(supabaseAdmin: SupabaseClient, billIds: string[]): Promise<Set<string>> {

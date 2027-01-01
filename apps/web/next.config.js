@@ -1,4 +1,5 @@
 import { networkInterfaces } from 'node:os';
+import process from 'node:process';
 import { photoRemotePatterns } from '@repo/types/photoHosts.js';
 
 function getLocalNetworkIps() {
@@ -13,9 +14,35 @@ function getLocalNetworkIps() {
   return ips;
 }
 
+// Where /api requests are forwarded. Read when the site is built, so a change needs a new build.
+// A hosted build without it would forward to a localhost that is not there, so it fails instead.
+function apiProxyTarget() {
+  const target = process.env.API_PROXY_TARGET?.trim();
+  if (!target) {
+    if (process.env.VERCEL) throw new Error('API_PROXY_TARGET is not set: give it the address of the API.');
+    return 'http://localhost:8080';
+  }
+  return new URL(target).origin;
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   transpilePackages: ['@repo/types'],
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+        ],
+      },
+    ];
+  },
   // Testing on a phone over the LAN hits the dev server via this machine's
   // current IP, which changes with DHCP — detect it instead of hardcoding
   // a value that goes stale and silently breaks hydration for LAN clients.
@@ -35,7 +62,7 @@ const nextConfig = {
     return [
       {
         source: '/api/:path*',
-        destination: 'http://localhost:8080/api/:path*',
+        destination: `${apiProxyTarget()}/api/:path*`,
       },
     ];
   },

@@ -59,11 +59,12 @@ Entry point is `src/index.ts`. Routes are defined inline there (not in a separat
 
 - `src/lib/supabase.ts` – Exports `supabase` (anon client) and `supabaseAdmin` (service-role client)
 - `src/payments/` – billing routes registered from `index.ts`: `owner.ts` (`/api/owner/billing`, venue producers) and `me.ts` (`/api/me/*`, comedians: bills, billing status, notifications), plus `decisions.ts` (owner's sent bills, accept, reject), `review.ts` (review, reply, revise, clear, admin request), `billReads.ts` (reads that follow a bill's revisions), `upload.ts` (`POST /api/me/bills/:id/submit`, `GET /api/billing/files/:fileId/url`), `proofStorage.ts` (image re-encoding and the private bucket) `admin.ts` (`/api/admin/payments/*`, registered after the `/api/admin` guard, which authorises it) and `rateLimits.ts` (in-memory per-user limits on the billing routes), `qr.ts` with `qrImage.ts` (the venue's payment QR: upload checks, signed links, admin removal; rules in migration 040), `dues.ts` (the dues block: `/api/owner/billing/dues`, `/api/me/dues-status`; its admin routes are in `admin.ts`), `accounts.ts` (admin account deactivation and email unlinking: `/api/admin/accounts/*`, `/api/admin/dues-overrides`). `requireUser` refuses deactivated accounts. The dev server reads `.env` only at start, so restart it after changing a value
+- `src/httpErrors.ts` – `sendDbError` answers every failed database call (never send `error.message` to a client), plus the JSON 404 and the last error handler. `app.param('id')` refuses any `:id` that is not a UUID. Request limits are in `payments/rateLimits.ts`: in memory, or shared through the database with `hourlyLimit` (migration 043)
 - `src/venuePhotos.ts` – owner venue photos (`/api/owner/venue/photos`): upload to the public bucket, reorder and delete; the list is `venues.photos`
 - `src/reserved.ts` – reserved comedians: `/api/owner/reserved*` (search, venue list, one show's list) and `/api/me/reserved/venues/:id`. `POST /api/venue-shows` takes an optional `reserved` list. The rules live in migration 039, not in the routes
-- `src/db/` – base SQL applied manually to Supabase: `schema.sql` → `functions.sql` → `rls.sql` → `seed.sql`. These base files are **not** kept in sync with later changes: the live schema is those files plus every file in `src/db/migrations/` (`001`…`040`, including `029b`, `031a`, `031b`, `031c`, `031d`, `034b` and `036b`, run in order by hand in the Supabase SQL editor; SQL cannot run locally, so a migration is unrun until the user applies it).
+- `src/db/` – base SQL applied manually to Supabase: `schema.sql` → `functions.sql` → `rls.sql` → `seed.sql`. These base files are **not** kept in sync with later changes: the live schema is those files plus every file in `src/db/migrations/` (`001`…`045`, including `029b`, `031a`, `031b`, `031c`, `031d`, `034b` and `036b`, run in order by hand in the Supabase SQL editor; SQL cannot run locally, so a migration is unrun until the user applies it).
 - Admin routes live below `app.use('/api/admin', requireUser, requireRole('admin'))` (default-deny). Put new admin routes under it. Venue state changes go through `SECURITY DEFINER` RPCs called with `supabaseAdmin`; **every new function must `REVOKE EXECUTE ... FROM PUBLIC, anon, authenticated` and `GRANT` to `service_role`** (new functions are executable by everyone by default).
-- `apps/api` has no tsconfig, so `npm run check-types` skips it. Typecheck ad hoc: `cd apps/api && npx tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --esModuleInterop --skipLibCheck src/index.ts` (expect the 13 old errors only). Its `build` script does not produce a working `dist`, so only dev (`tsx`) is supported; a production deployment needs a build step first.
+- `npm run check-types` covers the API too (`apps/api/tsconfig.json`). Keep it at zero errors: Vercel type-checks the API while building and refuses to deploy on any error. `npm run build` bundles the API with esbuild into `dist/index.js` (`@repo/types` is bundled in, npm packages are not) and `npm start` runs it; the build does not check types.
 
 ### Web (`apps/web`)
 
@@ -79,6 +80,7 @@ Uses the Next.js **App Router**. Routes live in `app/`:
 | `app/profile/` | Profile and `profile/edit` |
 | `app/payments/` | Comedian bills and notices |
 | `app/support/` | Support page |
+| `app/welcome/` | First-time step of a new Google account (type, name, phone, venue name); `SetupGate` sends unfinished accounts here |
 | `app/auth/` | Auth page (logged-out visitors, including blocked admin URLs, are sent here) |
 
 (`/admin-dashboard` and `/venue-dashboard` no longer exist.) `app/admin/layout.tsx` is the admin guard: it asks `GET /api/admin/me`, sends logged-out users to `/auth` and non-admins to the standard 404, and mounts no admin UI until the server says yes.
@@ -94,7 +96,7 @@ Shared client-side code lives in `src/`:
 
 ### Auth model
 
-`AuthUser` has a `role` field: `"comedian" | "venue_producer" | "admin"`. Session is persisted in localStorage; `AuthContext` hydrates from it on mount. Supabase Auth is used for actual sign-in; the local `AuthUser` object is a mirror stored via `setCurrentUser()`.
+`AuthUser` has a `role` field: `"comedian" | "venue_producer" | "admin"`. Session is persisted in localStorage; `AuthContext` hydrates from it on mount. New accounts come from Google only (a Before User Created hook, migration 045, refuses the rest); older accounts can also log in with a password. `users.onboarded_at` is NULL until the first-time step (`POST /api/me/onboarding`) is done, and `requireUser` refuses such an account everywhere else. That step is the only place a venue is created. Supabase Auth is used for actual sign-in; the local `AuthUser` object is a mirror stored via `setCurrentUser()`.
 
 A venue has a review status (`pending | approved | changes_requested | rejected`) plus independent hide and suspend flags; the single status shown in the UI comes from `deriveDisplayStatus` (suspended > hidden-if-approved > review status). `venues.admin_approved` is kept equal to `review_status = 'approved'` by a CHECK, so older filters still work. Public reads use "approved, active, not hidden, not suspended" (`publicVenueFilters` in the API, mirrored in RLS). An admin is made by promoting an existing account with the service role or SQL editor: the `users.role` column is protected from client writes and signup can never create an admin.
 
@@ -119,10 +121,11 @@ Tailwind CSS v4 with PostCSS. Four Google Fonts are loaded as CSS variables in `
 | `PAYMENT_PROOF_BUCKET` | api | Name of the private Storage bucket for payment proofs; uploads answer 503 when unset |
 | `PAYMENT_QR_BUCKET` | api | Name of the private Storage bucket for venue payment QR images; uploads answer 503 when unset |
 | `VENUE_PHOTO_BUCKET` | api | Name of the public Storage bucket for venue photos; uploads answer 503 when unset |
-| `CORS_ORIGIN` | api | Additional allowed frontend origin |
+| `CORS_ORIGIN` | api | Additional allowed frontend origin; required once hosted (the site's address) |
 | `NEXT_PUBLIC_SUPABASE_URL` | web | Supabase URL for browser client |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | web | Supabase anon key for browser client |
-| `NEXT_PUBLIC_API_URL` | web | API base URL (default `http://localhost:8080`) |
+| `NEXT_PUBLIC_API_URL` | web | API base URL; leave unset so calls go to `/api` on the site itself |
+| `API_PROXY_TARGET` | web | Where `next.config.js` forwards `/api` (default `http://localhost:8080`); read at build time, required on Vercel |
 | `BILLING_GATEWAY` | api | Payment gateway switch. The Razorpay gateway is **PAUSED**: unset or `none` = the billing start-up check does nothing; `razorpay` re-enables it |
 | `RAZORPAY_KEY_ID` | api | (paused) Razorpay API key id (`rzp_test_…` in test mode, `rzp_live_…` in live) |
 | `RAZORPAY_KEY_SECRET` | api | (paused) Secret of that key pair, used to call the Razorpay API |

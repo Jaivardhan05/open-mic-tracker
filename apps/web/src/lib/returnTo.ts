@@ -6,7 +6,7 @@ export function safeReturnPath(value: string | null): string | null {
   const url = new URL(value, window.location.origin);
   // "//host" leaves the app, including one left over after "/..//host" is normalised.
   if (url.origin !== window.location.origin || url.pathname.startsWith("//")) return null;
-  if (url.pathname === "/" || url.pathname === "/auth") return null;
+  if (["/", "/auth", "/welcome"].includes(url.pathname)) return null;
   return url.pathname + url.search + url.hash;
 }
 
@@ -14,6 +14,11 @@ export function safeReturnPath(value: string | null): string | null {
 export function loginPath(next?: string): string {
   const here = safeReturnPath(next ?? window.location.pathname + window.location.search + window.location.hash);
   return here ? `/auth?next=${encodeURIComponent(here)}` : "/auth";
+}
+
+/** The first-time step for a new account, set to go on to `next` or to the page that is open now. */
+export function welcomePath(next?: string): string {
+  return loginPath(next).replace("/auth", "/welcome");
 }
 
 export function requestedReturnPath(): string | null {

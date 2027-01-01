@@ -13,14 +13,17 @@ export interface AuthUser {
   instagramUrl?: string;
   mapsUrl?: string;
   createdAt: string;
+  /** A new Google account that has not finished the first-time step. */
+  needsSetup?: boolean;
 }
 
 export interface StoredAuthUser extends AuthUser {
   password: string;
 }
 
+import { requestedReturnPath } from "./returnTo";
 import { clearThisDevice } from "./session";
-import { supabase } from "./supabaseClient";
+import { googleReturn, supabase } from "./supabaseClient";
 
 export function getCurrentUser(): AuthUser | null {
   if (typeof window === "undefined") {
@@ -77,130 +80,39 @@ export function setStoredUsers(users: StoredAuthUser[]): void {
   localStorage.setItem("openmic_users", JSON.stringify(users));
 }
 
-export async function signUpComedian(params: {
-  name: string;
-  email: string;
-  phone: string;
-  password: string;
-}): Promise<{
-  user: AuthUser | null;
-  error: string | null;
-}> {
-  const { data, error } = await supabase.auth.signUp({
-    email: params.email,
-    password: params.password,
-    options: {
-      data: {
-        full_name: params.name,
-        role: "comedian",
-      },
-    },
-  });
-
-  if (error) {
-    return { user: null, error: error.message };
-  }
-
-  if (!data.user) {
-    return { user: null, error: "Signup failed" };
-  }
-
-  // Update additional profile fields that the trigger doesn't capture.
-  const { error: updateError } = await supabase
-    .from("users")
-    .update({
-      phone: params.phone,
-    })
-    .eq("id", data.user.id);
-
-  if (updateError) {
-    console.error("Profile update error:", updateError);
-  }
-
-  const authUser: AuthUser = {
-    id: data.user.id,
-    name: params.name,
-    email: params.email,
-    phone: params.phone,
-    role: "comedian",
-    createdAt: new Date().toISOString(),
-  };
-
-  return { user: authUser, error: null };
-}
-
-export async function signUpVenueProducer(params: {
-  venueName: string;
-  name: string;
-  email: string;
-  phone: string;
-  password: string;
-}): Promise<{
-  user: AuthUser | null;
-  error: string | null;
-}> {
-  const { data, error } = await supabase.auth.signUp({
-    email: params.email,
-    password: params.password,
-    options: {
-      data: {
-        full_name: params.name,
-        role: "venue_producer",
-        city: "Delhi",
-      },
-    },
-  });
-
-  if (error) {
-    return { user: null, error: error.message };
-  }
-
-  if (!data.user) {
-    return { user: null, error: "Signup failed" };
-  }
-
-  // Create venue with default pending moderation fields.
-  const { error: venueError } = await supabase.from("venues").insert({
-    owner_id: data.user.id,
-    name: params.venueName,
-    address: "To be updated",
-    city: "Delhi",
-    state: "Delhi",
-    country: "India",
-    photos: [],
-    description: "",
-    verified: false,
-    admin_approved: false,
-    is_active: true,
-  });
-
-  if (venueError) {
-    console.error("Venue creation error:", venueError);
-    return {
-      user: null,
-      error:
-        "Account created but venue registration failed. Please contact support.",
-    };
-  }
-
-  // Update phone in users table.
-  await supabase.from("users").update({ phone: params.phone }).eq("id", data.user.id);
-
-  const authUser: AuthUser = {
-    id: data.user.id,
-    name: params.name,
-    email: params.email,
-    phone: params.phone,
-    city: "Delhi",
-    role: "venue_producer",
-    venueName: params.venueName,
-    createdAt: new Date().toISOString(),
-  };
-
-  return { user: authUser, error: null };
-}
-
 export const DEACTIVATED_MESSAGE = "This account has been deactivated. Contact support.";
+
+/** Opens Google's sign-in page and comes back to this page. Returns a message only if it could not open. */
+export async function signInWithGoogle(): Promise<string | null> {
+  const next = requestedReturnPath();
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: `${window.location.origin}/auth${next ? `?next=${encodeURIComponent(next)}` : ""}`,
+      queryParams: { prompt: "select_account" },
+    },
+  });
+  return error ? "Google sign-in isn't available right now. Please try again." : null;
+}
+
+/** What went wrong, if this page was opened by a failed Google sign-in. Told once, and cleared from the address bar. */
+export function takeGoogleError(): string | null {
+  const url = new URL(window.location.href);
+  const hash = new URLSearchParams(url.hash.slice(1));
+  const read = (key: string) => url.searchParams.get(key) ?? hash.get(key);
+  const error = read("error");
+  const unfinished = googleReturn.pending;
+  googleReturn.pending = false;
+  if (!error && !unfinished) return null;
+  const code = read("error_code");
+  for (const key of ["error", "error_code", "error_description", "code", "state"]) url.searchParams.delete(key);
+  url.hash = "";
+  window.history.replaceState(window.history.state, "", url);
+  if (code === "user_banned") return DEACTIVATED_MESSAGE;
+  if (!error) return "Google sign-in didn't finish. Please try again.";
+  if (error === "access_denied" && !code) return "Google sign-in was cancelled.";
+  return "Google sign-in didn't work. Please try again.";
+}
 
 export async function signInUser(email: string, password: string): Promise<{
   user: AuthUser | null;
@@ -273,6 +185,7 @@ export async function loadProfile(userId: string): Promise<ProfileResult> {
       instagramUrl: profile.instagram_url ?? undefined,
       mapsUrl: profile.maps_url ?? undefined,
       createdAt: profile.created_at,
+      ...(profile.onboarded_at === null ? { needsSetup: true } : {}),
     },
   };
 }

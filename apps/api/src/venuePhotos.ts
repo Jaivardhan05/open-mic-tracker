@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import multer from 'multer';
-import { rateLimit } from 'express-rate-limit';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PHOTO_MAX_COUNT, photoUrlError } from '@repo/types/photoHosts.js';
+import { hourlyLimit } from './payments/rateLimits.js';
 import type { BillingLimits } from './payments/rateLimits.js';
 import { ImageError, MAX_FILE_BYTES, reencodeImage } from './payments/proofStorage.js';
 
@@ -69,14 +69,7 @@ const readBody: RequestHandler = (req, res, next) => {
   });
 };
 
-const uploadLimit = rateLimit({
-  windowMs: 60 * 60_000,
-  limit: 30,
-  keyGenerator: (req) => (req as AuthedRequest).userId ?? 'anonymous',
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  handler: (_req, res) => refuse(res, 429, 'rate_limited'),
-});
+const uploadLimit = hourlyLimit('photo-upload', 30);
 
 export function registerVenuePhotoRoutes(app: Express, deps: Deps): void {
   const { requireUser, requireRole, supabaseAdmin, limits } = deps;

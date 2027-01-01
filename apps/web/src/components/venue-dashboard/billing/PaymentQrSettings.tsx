@@ -6,6 +6,7 @@ import type { OwnerPaymentQr } from "@repo/types";
 
 import CtaButton from "@/components/CtaButton";
 import { authorizedFetch } from "@/lib/apiClient";
+import { SINGLE_UPLOAD_BYTES, shrinkImage } from "@/lib/shrinkImage";
 
 import { billingErrorMessage } from "./format";
 
@@ -85,7 +86,7 @@ export default function PaymentQrSettings({ upiId, onSaved }: { upiId: string | 
     send(async () => {
       const form = new FormData();
       form.append("confirmed", "true");
-      form.append("file", picked!.file);
+      form.append("file", await shrinkImage(picked!.file, SINGLE_UPLOAD_BYTES));
       return authorizedFetch(URL_PATH, { method: "POST", body: form });
     }, "Payment QR saved.");
 

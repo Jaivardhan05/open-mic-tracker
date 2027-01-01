@@ -1,5 +1,6 @@
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { reservedLimit } from './payments/rateLimits.js';
 
 // Reserved comedians (migration 039). The rules live in SQL; these routes pass the signed-in user
 // as the actor. Addresses travel in request bodies only, never in a URL, and are not logged.
@@ -106,7 +107,7 @@ export function registerReservedRoutes(app: Express, deps: ReservedDeps): void {
     res.status(200).json(rest);
   }
 
-  app.post('/api/owner/reserved/search', ...owner, async (req: AuthedRequest, res: Response) => {
+  app.post('/api/owner/reserved/search', ...owner, reservedLimit, async (req: AuthedRequest, res: Response) => {
     const email = (req.body as { email?: unknown } | undefined)?.email;
     if (!isEmail(email)) {
       res.status(400).json({ error: 'Enter a full email address' });
@@ -123,7 +124,7 @@ export function registerReservedRoutes(app: Express, deps: ReservedDeps): void {
     await send(res, 'reserved_get_venue', { p_venue_id: venueId, p_actor_id: req.userId });
   });
 
-  app.put('/api/owner/reserved', ...owner, async (req: AuthedRequest, res: Response) => {
+  app.put('/api/owner/reserved', ...owner, reservedLimit, async (req: AuthedRequest, res: Response) => {
     const parsed = parseReservedChange(req.body);
     if ('error' in parsed) {
       res.status(400).json({ error: parsed.error });
@@ -146,7 +147,7 @@ export function registerReservedRoutes(app: Express, deps: ReservedDeps): void {
     await send(res, 'reserved_get_show', { p_show_id: id, p_actor_id: req.userId });
   });
 
-  app.put('/api/owner/reserved/shows/:id', ...owner, async (req: AuthedRequest, res: Response) => {
+  app.put('/api/owner/reserved/shows/:id', ...owner, reservedLimit, async (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id);
     if (!UUID_RE.test(id)) {
       res.status(404).json({ error: 'Not found' });

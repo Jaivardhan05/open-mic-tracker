@@ -50,6 +50,15 @@ export default function EditProfilePage() {
   const [passwordError, setPasswordError] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState('');
   const [passwordLoading, setPasswordLoading] = useState(false);
+  // False for an account that only ever used Google: it has no password to change.
+  const [hasPassword, setHasPassword] = useState(true);
+
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data }) => {
+      const providers: unknown = data.session?.user.app_metadata.providers;
+      if (Array.isArray(providers)) setHasPassword(providers.includes('email'));
+    });
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -158,8 +167,8 @@ export default function EditProfilePage() {
       setPasswordError('New passwords do not match');
       return;
     }
-    if (newPassword.length < 6) {
-      setPasswordError('Password must be at least 6 characters');
+    if (newPassword.length < 8) {
+      setPasswordError('Password must be at least 8 characters');
       return;
     }
     if (newPassword === currentPassword) {
@@ -660,14 +669,18 @@ export default function EditProfilePage() {
                 </>
               )}
 
+              {hasPassword ? null : (
+                <p className="mb-4 text-sm text-zinc-500">You sign in with Google, so there is no password to change here.</p>
+              )}
               <button
                 type="button"
+                disabled={!hasPassword}
                 onClick={() => {
                   setIsChangingPassword(!isChangingPassword);
                   setPasswordError('');
                   setPasswordSuccess('');
                 }}
-                className="flex items-center gap-2 w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-sm font-medium text-zinc-300 hover:text-white hover:bg-white/10 hover:border-white/20 transition-colors duration-200 mb-4 min-h-[44px]"
+                className="flex items-center gap-2 w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-sm font-medium text-zinc-300 hover:text-white hover:bg-white/10 hover:border-white/20 transition-colors duration-200 mb-4 min-h-[44px] disabled:pointer-events-none disabled:opacity-40"
               >
                 <svg
                   width="16"
@@ -727,7 +740,7 @@ export default function EditProfilePage() {
                     <input
                       id="new-password"
                       type="password"
-                      placeholder="Min 6 characters"
+                      placeholder="Min 8 characters"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       className={fieldStyles.field}

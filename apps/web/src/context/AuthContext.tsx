@@ -12,7 +12,7 @@ import {
   refusalReason,
   sessionStorageKey,
 } from "../lib/session";
-import { supabase } from "../lib/supabaseClient";
+import { googleReturn, supabase } from "../lib/supabaseClient";
 
 export interface AuthContextType {
   user: AuthUser | null;
@@ -70,6 +70,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     async function start() {
+      // The session from Google is stored only once its code has been exchanged.
+      if (googleReturn.pending) {
+        await Promise.race([supabase.auth.getSession(), new Promise((resolve) => setTimeout(resolve, SESSION_WAIT_MS))]);
+        if (hasStoredSession()) googleReturn.pending = false;
+      }
       if (hasStoredSession()) {
         const session = await Promise.race([
           supabase.auth.getSession().then(({ data }) => data.session),

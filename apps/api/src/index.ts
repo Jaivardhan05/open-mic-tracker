@@ -20,7 +20,9 @@ import { registerDuesRoutes } from './payments/dues.js';
 import { registerAdminAccountRoutes } from './payments/accounts.js';
 import { answerReservedFailure, parseReservedChange, registerReservedRoutes, type ReservedChange } from './reserved.js';
 import { createProofStorage } from './payments/proofStorage.js';
-import { createBillingLimits } from './payments/rateLimits.js';
+import { addressLimit, createBillingLimits, memberLimit } from './payments/rateLimits.js';
+import { handleError, sendDbError, unknownRoute } from './httpErrors.js';
+import { ONBOARDING_PATH, registerOnboardingRoute } from './onboarding.js';
 import { registerAdminPaymentQrRoutes, registerPaymentQrRoutes } from './payments/qr.js';
 import { registerVenuePhotoRoutes, removeDroppedPhotos } from './venuePhotos.js';
 
@@ -60,7 +62,7 @@ async function requireUser(req: AuthedRequest, res: Response, next: NextFunction
   // A deactivated account is refused even while its token is still valid. If the
   // flag cannot be read, the request is refused too.
   // The role comes along, so requireRole needs no read of its own.
-  const account = await supabaseAdmin.from('users').select('is_active, role').eq('id', data.user.id).maybeSingle();
+  const account = await supabaseAdmin.from('users').select('is_active, role, onboarded_at').eq('id', data.user.id).maybeSingle();
   if (account.error) {
     console.error('[auth] account check:', account.error.message);
     res.status(500).json({ error: 'Could not check your account' });
@@ -71,9 +73,15 @@ async function requireUser(req: AuthedRequest, res: Response, next: NextFunction
     return;
   }
 
+  // A new Google account chooses its type first; until then it may do nothing else.
+  if (account.data && account.data.onboarded_at === null && req.path !== ONBOARDING_PATH) {
+    res.status(403).json({ error: 'Finish setting up your account first.', code: 'onboarding_required' });
+    return;
+  }
+
   req.userId = data.user.id;
   req.userRole = (account.data?.role as string | undefined) ?? null;
-  next();
+  await memberLimit(req, res, next);
 }
 
 function requireRole(role: 'comedian' | 'venue_producer' | 'admin') {
@@ -140,7 +148,12 @@ const FORBIDDEN_PROFILE_FIELDS = [
   'updated_at',
 ];
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const app = express();
+app.disable('x-powered-by');
+// On Vercel the last X-Forwarded-For entry is written by the platform; elsewhere it is not trusted.
+app.set('trust proxy', process.env.VERCEL ? 1 : false);
 const PORT = Number(process.env.PORT) || 8080;
 const allowedOrigins = [
   'http://localhost:3000',
@@ -157,19 +170,36 @@ function isOwnLanOrigin(origin: string): boolean {
     .some((a) => a !== undefined && a.family === 'IPv4' && !a.internal && origin === `http://${a.address}:3000`);
 }
 
+app.use((_req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    // Answers can be personal, and the host's CDN must never keep one.
+    'Cache-Control': 'no-store',
+  });
+  next();
+});
 app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin || allowedOrigins.includes(origin) || isOwnLanOrigin(origin)) {
         callback(null, true);
       } else {
-        callback(new Error('Not allowed by CORS'));
+        callback(Object.assign(new Error('Not allowed by CORS'), { status: 403 }));
       }
     },
     credentials: true,
   })
 );
+app.use(addressLimit);
 app.use(express.json());
+
+// Every :id in this API is a UUID, so anything else cannot exist.
+app.param('id', (_req, res, next, id) => {
+  if (UUID_RE.test(id)) next();
+  else res.status(404).json({ error: 'Not found', code: 'not_found' });
+});
 
 app.get('/api/health', (_req: Request, res: Response) => {
   res.status(200).json({
@@ -212,7 +242,7 @@ app.get('/api/venues', async (req: Request, res: Response) => {
   const { data, error } = await query;
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -234,6 +264,15 @@ app.get('/api/shows', async (req: Request, res: Response) => {
     res.status(400).json({
       error: 'spot_type must be busking or non_busking',
     });
+    return;
+  }
+
+  if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)))) {
+    res.status(400).json({ error: 'date must be a YYYY-MM-DD date' });
+    return;
+  }
+  if ([after_time, before_time].some((t) => t && !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(t))) {
+    res.status(400).json({ error: 'after_time and before_time must be HH:MM times' });
     return;
   }
 
@@ -271,7 +310,7 @@ app.get('/api/shows', async (req: Request, res: Response) => {
   const { data, error } = await query;
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -314,7 +353,7 @@ app.get('/api/venues/:id', async (req: Request, res: Response) => {
   ).maybeSingle();
 
   if (venueError) {
-    res.status(500).json({ error: venueError.message });
+    sendDbError(res, venueError);
     return;
   }
 
@@ -334,7 +373,7 @@ app.get('/api/venues/:id', async (req: Request, res: Response) => {
     .order('start_time', { ascending: true });
 
   if (showsError) {
-    res.status(500).json({ error: showsError.message });
+    sendDbError(res, showsError);
     return;
   }
 
@@ -351,7 +390,7 @@ app.get('/api/venues/:id', async (req: Request, res: Response) => {
       .order('start_time', { ascending: true });
 
     if (spotsError) {
-      res.status(500).json({ error: spotsError.message });
+      sendDbError(res, spotsError);
       return;
     }
     spots = spotsData ?? [];
@@ -367,7 +406,7 @@ app.get('/api/venues/:id/contact', requireUser, async (req: Request, res: Respon
   ).maybeSingle();
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
   if (!data) {
@@ -505,7 +544,7 @@ async function applyVenueEditableUpdates(res: Response, venueId: string, body: R
     .maybeSingle();
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -536,7 +575,7 @@ app.get('/api/venues/mine/status', requireUser, requireRole('venue_producer'), a
     .maybeSingle();
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -561,7 +600,7 @@ app.post('/api/venues/mine/resubmit', requireUser, requireRole('venue_producer')
   });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -607,7 +646,7 @@ app.patch('/api/venues/mine/cancel-cutoff', requireUser, requireRole('venue_prod
     .maybeSingle();
 
   if (venueError) {
-    res.status(500).json({ error: venueError.message });
+    sendDbError(res, venueError);
     return;
   }
 
@@ -624,8 +663,7 @@ app.patch('/api/venues/mine/cancel-cutoff', requireUser, requireRole('venue_prod
     .maybeSingle();
 
   if (error) {
-    // 23514 = check_violation (the 0..12 CHECK from migration 029).
-    res.status(error.code === '23514' ? 400 : 500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -652,7 +690,7 @@ app.patch('/api/venues/mine', requireUser, requireRole('venue_producer'), async 
     .maybeSingle();
 
   if (venueError) {
-    res.status(500).json({ error: venueError.message });
+    sendDbError(res, venueError);
     return;
   }
 
@@ -676,7 +714,7 @@ app.patch('/api/venues/:id', requireUser, requireRole('venue_producer'), async (
     .maybeSingle();
 
   if (venueError) {
-    res.status(500).json({ error: venueError.message });
+    sendDbError(res, venueError);
     return;
   }
 
@@ -685,7 +723,7 @@ app.patch('/api/venues/:id', requireUser, requireRole('venue_producer'), async (
     return;
   }
 
-  await applyVenueEditableUpdates(res, id, body);
+  await applyVenueEditableUpdates(res, String(id), body);
 });
 
 // Default-deny: every route registered under /api/admin after this line needs
@@ -755,7 +793,7 @@ app.get('/api/admin/manage/venues', async (req: AuthedRequest, res: Response) =>
     .order('submitted_at', { ascending: true });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -794,7 +832,7 @@ app.get('/api/admin/manage/venues', async (req: AuthedRequest, res: Response) =>
       .in('id', ownerIds);
 
     if (ownersError) {
-      res.status(500).json({ error: ownersError.message });
+      sendDbError(res, ownersError);
       return;
     }
 
@@ -815,7 +853,6 @@ app.get('/api/admin/manage/venues', async (req: AuthedRequest, res: Response) =>
   res.status(200).json(body);
 });
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REVIEW_REASON_MAX = 500;
 
 // Runs one venue review RPC (migration 018) and maps its { success, error }
@@ -840,7 +877,7 @@ async function runVenueReviewAction(
   const { data, error } = await supabaseAdmin.rpc(rpcName, args);
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -978,6 +1015,8 @@ const ADMIN_VENUE_DETAIL_SELECT =
 
 type AdminVenueDetailResult = { status: 200; body: AdminVenueDetail } | { status: 404 | 500; error: string };
 
+const VENUE_LOAD_FAILED = 'The venue could not be loaded. Please try again.';
+
 // Shared by GET and PATCH on /api/admin/manage/venues/:id.
 async function loadAdminVenueDetail(id: string): Promise<AdminVenueDetailResult> {
   const { data: venue, error } = await supabaseAdmin
@@ -987,7 +1026,8 @@ async function loadAdminVenueDetail(id: string): Promise<AdminVenueDetailResult>
     .maybeSingle();
 
   if (error) {
-    return { status: 500, error: error.message };
+    console.error('[admin] venue detail:', error.message);
+    return { status: 500, error: VENUE_LOAD_FAILED };
   }
   if (!venue) {
     return { status: 404, error: 'Venue not found' };
@@ -1005,7 +1045,8 @@ async function loadAdminVenueDetail(id: string): Promise<AdminVenueDetailResult>
       .in('id', userIds);
 
     if (usersError) {
-      return { status: 500, error: usersError.message };
+      console.error('[admin] venue detail users:', usersError.message);
+      return { status: 500, error: VENUE_LOAD_FAILED };
     }
     (userRows ?? []).forEach((u: { id: string; name: string; email: string }) => {
       users[u.id] = { name: u.name, email: u.email };
@@ -1087,7 +1128,7 @@ app.patch('/api/admin/manage/venues/:id', async (req: AuthedRequest, res: Respon
     .eq('id', id)
     .maybeSingle();
   if (currentError) {
-    res.status(500).json({ error: currentError.message });
+    sendDbError(res, currentError);
     return;
   }
   if (!current) {
@@ -1111,7 +1152,7 @@ app.patch('/api/admin/manage/venues/:id', async (req: AuthedRequest, res: Respon
     .select('id')
     .maybeSingle();
   if (updateError) {
-    res.status(500).json({ error: updateError.message });
+    sendDbError(res, updateError);
     return;
   }
   if (!updated) {
@@ -1160,7 +1201,7 @@ async function refuseIfSuspended(res: Response, id: string): Promise<boolean> {
     .maybeSingle();
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return true;
   }
   if (!data) {
@@ -1215,9 +1256,7 @@ app.get('/api/admin/stats', requireUser, requireRole('admin'), async (_req: Auth
   const { data, error } = await supabaseAdmin.rpc('get_platform_stats');
 
   if (error) {
-    return res.status(500).json({
-      error: error.message,
-    });
+    return sendDbError(res, error);
   }
 
   return res.status(200).json(data);
@@ -1286,7 +1325,7 @@ app.patch('/api/users/me', requireUser, async (req: AuthedRequest, res: Response
     .single();
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -1346,30 +1385,11 @@ app.get('/api/me/bookings/pending', requireUser, async (req: AuthedRequest, res:
     .order('booked_at', { ascending: false });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
   res.status(200).json(((data ?? []) as unknown as BookingRow[]).map(serializeBooking));
-});
-
-app.post('/api/shows/:id/book', requireUser, async (req: AuthedRequest, res: Response) => {
-  const userId = req.userId as string;
-  const { id } = req.params;
-  const slots = typeof req.body?.slots === 'number' ? req.body.slots : 1;
-
-  const { data, error } = await supabaseAdmin.rpc('book_show_spot', {
-    p_show_id: id,
-    p_comedian_id: userId,
-    p_slots: slots,
-  });
-
-  if (error) {
-    res.status(500).json({ error: error.message });
-    return;
-  }
-
-  res.status(200).json(data);
 });
 
 app.post('/api/bookings/:id/cancel', requireUser, async (req: AuthedRequest, res: Response) => {
@@ -1382,7 +1402,7 @@ app.post('/api/bookings/:id/cancel', requireUser, async (req: AuthedRequest, res
   });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -1399,7 +1419,7 @@ app.post('/api/bookings/:id/decline', requireUser, async (req: AuthedRequest, re
   });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -1453,7 +1473,7 @@ app.get('/api/spots', async (_req: Request, res: Response) => {
   ).not('owner_id', 'is', null);
 
   if (venuesError) {
-    res.status(500).json({ error: venuesError.message });
+    sendDbError(res, venuesError);
     return;
   }
 
@@ -1483,7 +1503,7 @@ app.get('/api/spots', async (_req: Request, res: Response) => {
     .order('start_time', { ascending: true });
 
   if (spotsError) {
-    res.status(500).json({ error: spotsError.message });
+    sendDbError(res, spotsError);
     return;
   }
 
@@ -1650,7 +1670,7 @@ app.post('/api/venue-shows', requireUser, requireRole('venue_producer'), async (
   }
 
   const pools = parsePoolsBody(body);
-  if (pools.error) {
+  if (pools.error !== undefined) {
     res.status(400).json({ error: pools.error });
     return;
   }
@@ -1685,7 +1705,7 @@ app.post('/api/venue-shows', requireUser, requireRole('venue_producer'), async (
     : await supabaseAdmin.rpc('create_show', showArgs);
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
   // A refused list carries a code; a refused show carries only its message.
@@ -1714,7 +1734,7 @@ app.get('/api/venue-shows/mine', requireUser, requireRole('venue_producer'), asy
     .order('start_time', { ascending: true });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -1731,7 +1751,7 @@ app.get('/api/venue-producer/notices', requireUser, requireRole('venue_producer'
     .order('created_at', { ascending: false });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -1750,7 +1770,7 @@ app.post('/api/venue-shows/:id/cancel', requireUser, requireRole('venue_producer
   });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -1769,7 +1789,7 @@ app.post('/api/venue-shows/:id/edit', requireUser, requireRole('venue_producer')
   }
 
   const pools = parsePoolsBody(body);
-  if (pools.error) {
+  if (pools.error !== undefined) {
     res.status(400).json({ error: pools.error });
     return;
   }
@@ -1787,7 +1807,7 @@ app.post('/api/venue-shows/:id/edit', requireUser, requireRole('venue_producer')
   });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -1805,7 +1825,7 @@ app.get('/api/spots/:id/requests', requireUser, requireRole('venue_producer'), a
     .maybeSingle();
 
   if (spotError) {
-    res.status(500).json({ error: spotError.message });
+    sendDbError(res, spotError);
     return;
   }
   if (!spot || spot.venue_producer_id !== userId) {
@@ -1822,7 +1842,7 @@ app.get('/api/spots/:id/requests', requireUser, requireRole('venue_producer'), a
     .order('id', { ascending: true });
 
   if (requestsError) {
-    res.status(500).json({ error: requestsError.message });
+    sendDbError(res, requestsError);
     return;
   }
 
@@ -1867,7 +1887,7 @@ app.get('/api/spots/:id/requests', requireUser, requireRole('venue_producer'), a
       .in('comedian_id', waitingRows.map((r) => r.comedian_id));
 
     if (siblingsError) {
-      res.status(500).json({ error: siblingsError.message });
+      sendDbError(res, siblingsError);
       return;
     }
 
@@ -1890,7 +1910,7 @@ app.get('/api/spots/:id/requests', requireUser, requireRole('venue_producer'), a
       supabaseAdmin.from('show_reserved_comedians').select('comedian_id').eq('show_id', showId),
     ]);
     if (access.error || listed.error) {
-      res.status(500).json({ error: (access.error ?? listed.error)?.message });
+      sendDbError(res, (access.error ?? listed.error)!);
       return;
     }
     if (access.data && !access.data.allow_all) {
@@ -1939,7 +1959,7 @@ app.post('/api/spot-requests', requireUser, requireRole('comedian'), async (req:
   });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -1961,7 +1981,7 @@ app.post('/api/spot-requests/:id/accept', requireUser, requireRole('venue_produc
   });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -1980,7 +2000,7 @@ app.post('/api/spot-requests/:id/venue-cancel', requireUser, requireRole('venue_
   });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -1997,7 +2017,7 @@ app.post('/api/spot-requests/:id/cancel', requireUser, requireRole('comedian'), 
   });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -2021,7 +2041,7 @@ app.get('/api/spot-requests/mine', requireUser, requireRole('comedian'), async (
     .order('requested_at', { ascending: false });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    sendDbError(res, error);
     return;
   }
 
@@ -2093,6 +2113,7 @@ registerOwnerDecisionRoutes(app, { requireUser, requireRole, supabaseAdmin, limi
 // Comedian billing routes (Step 4): /api/me/bills, /api/me/billing-status, /api/me/notifications
 registerComedianBillingRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
 
+registerOnboardingRoute(app, { requireUser, supabaseAdmin });
 // Review requests, replies, revisions and clearing a bill.
 registerBillReviewRoutes(app, { requireUser, requireRole, supabaseAdmin, limits: billingLimits });
 // Admin payment routes (/api/admin/payments/*): below the /api/admin guard above, which authorises them.
@@ -2116,6 +2137,10 @@ registerPaymentSubmissionRoutes(app, {
   storage: proofStorage,
   limits: billingLimits,
 });
+
+// Nothing matched, or something failed: always JSON, never a stack trace. Must stay last.
+app.use(unknownRoute);
+app.use(handleError);
 
 // Billing config check (exits only when billing is on and NODE_ENV=production; see billing/startup.ts)
 await runBillingStartupCheck();

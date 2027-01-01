@@ -7,11 +7,14 @@ import type { ComedianBillView } from "@repo/types";
 import CtaButton from "@/components/CtaButton";
 import { useToast } from "@/context/ToastContext";
 import { submitPayment } from "@/hooks/useSubmitPayment";
+import { shrinkImage } from "@/lib/shrinkImage";
 
 import { formatRupees } from "./format";
 
 const MAX_FILES = 3;
 const MAX_BYTES = 5 * 1024 * 1024;
+// Three of these, plus the form fields, stay under the host's 4.5 MB for one request.
+const SEND_BYTES = 1.35 * 1024 * 1024;
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
 const LABEL = "font-[family-name:var(--font-bebas)] text-xs uppercase tracking-[0.12em] text-zinc-500";
 
@@ -93,7 +96,10 @@ export default function SubmitPaymentForm({ bill, onBusyChange, onRefresh }: Sub
     setBusy(true);
     onBusyChange(true);
     keyRef.current ??= newKey();
-    const result = await submitPayment({ bill, files: picked.map((p) => p.file), utr, idempotencyKey: keyRef.current, onProgress: setProgress });
+    // One at a time: decoding several large photos together can run a phone out of memory.
+    const files: File[] = [];
+    for (const p of picked) files.push(await shrinkImage(p.file, SEND_BYTES));
+    const result = await submitPayment({ bill, files, utr, idempotencyKey: keyRef.current, onProgress: setProgress });
     setBusy(false);
     onBusyChange(false);
     if (result.success) {

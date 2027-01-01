@@ -10,14 +10,6 @@ export function useComedianBookings() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const refetch = useCallback(async () => {
-    const res = await authorizedFetch("/api/me/bookings/pending");
-    const data = await res.json();
-    if (res.ok) {
-      setBookings(Array.isArray(data) ? data : []);
-    }
-  }, []);
-
   useEffect(() => {
     let cancelled = false;
 
@@ -41,19 +33,6 @@ export function useComedianBookings() {
     };
   }, []);
 
-  const bookSpot = useCallback(
-    async (showId: string) => {
-      const res = await authorizedFetch(`/api/shows/${showId}/book`, { method: "POST" });
-      const result = await res.json().catch(() => ({}));
-      if (!res.ok || !result.success) {
-        return { success: false, error: result.error ?? "Failed to book spot" };
-      }
-      await refetch();
-      return { success: true };
-    },
-    [refetch]
-  );
-
   const cancelBooking = useCallback(async (bookingId: string) => {
     const res = await authorizedFetch(`/api/bookings/${bookingId}/cancel`, { method: "POST" });
     const result = await res.json().catch(() => ({}));
@@ -74,5 +53,5 @@ export function useComedianBookings() {
     return { success: true };
   }, []);
 
-  return { bookings, isLoading, bookSpot, cancelBooking, declineBooking };
+  return { bookings, isLoading, cancelBooking, declineBooking };
 }

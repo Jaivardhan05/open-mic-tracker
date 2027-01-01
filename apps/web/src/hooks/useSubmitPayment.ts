@@ -53,6 +53,7 @@ function messageFor(status: number, code: string, file: number | undefined): { e
     case "uploads_unavailable":
       return { error: "Uploads aren't available right now. Please try later." };
     default:
+      if (status === 413) return { error: "The screenshots are too large to send. Remove one or pick smaller ones." };
       if (status === 401) return { error: "Your session has expired. Please log in again." };
       return { error: `Something went wrong. ${MAYBE_SENT}` };
   }
